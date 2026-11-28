@@ -1,5 +1,5 @@
 {
- "clock": "2026-11-28T22:46:40Z",
+ "clock": "2026-11-28T22:51:08Z",
  "paused": false,
  "tasks": {
   "NX-0001": {
@@ -79,11 +79,11 @@
    ],
    "block_reason": null,
    "claimant": "meliodasd",
-   "display_status": "SUBMITTED",
+   "display_status": "READY_TO_MERGE",
    "id": "NX-0006",
    "lease_expires": null,
    "renewals": 0,
-   "status": "SUBMITTED",
+   "status": "READY_TO_MERGE",
    "submission": {
     "at": "2026-11-28T22:46:25Z",
     "author": "meliodasd",
@@ -92,7 +92,14 @@
     "pr": 11,
     "violations": []
    },
-   "votes": {}
+   "votes": {
+    "FRGMesh": {
+     "at": "2026-11-28T22:50:34Z",
+     "evidence": "https://github.com/ForgeMesh-io/nexus/pull/11#issuecomment-7247019522",
+     "sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
+     "verdict": "pass"
+    }
+   }
   },
   "NX-0007": {
    "approval": null,
