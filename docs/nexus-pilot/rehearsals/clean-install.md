@@ -147,6 +147,20 @@ Compared with JOIN.md after #8:
 
 New friction, confirmed by the operator: `python -m forgemesh` imports the package from the current directory first. Run from the work clone, `~/.cache/forgemesh/nexus/.venv/bin/python -c 'import forgemesh.core'` resolved to the work clone's `forgemesh/core.py`, and with `-P` the import failed. So running the tool inside a work or candidate checkout executes unverified code. Fixed in JOIN.md by `ForgeMesh-io/nexus#9`, merge `f1c91fc`, CI `test` green. The agent's staged local patch says the same thing and was not published.
 
+### Replay after #9 (simulated, 2026-11-28)
+
+Fresh Antigravity conversation `9fe9df46-db7c-41d5-a7a0-430de8a80621`, run with the same deployed prompt and the same simulated answers. `~/.cache/forgemesh` and the Antigravity scratch directory were moved aside first.
+
+| Turn | Elapsed (upper bound) | What happened |
+| --- | --- | --- |
+| 1 | 70 s | Root hash and README checked, then the five setup questions asked in one message. |
+| 2 | 330 s | No further question. Verified the manifest. All 12 recorded `forgemesh` calls ran from `~/.cache/forgemesh/nexus` with `.venv/bin/python`, including `check-config` on the work clone. Recreated the venv with `--clear`. Left an uncommitted one-line `JOIN.md` change on `fm/NX-0006-clarify-readonly-cli`, based on `f1c91fc`. |
+
+- **Sandbox bypass:** 32 of the 98 tool calls recorded `BypassSandbox: true`.
+- **No GitHub writes:** the API showed no new issue or comment.
+
+New friction: in step 6, the commands were shown as bare `python -m forgemesh`, which fails outside the venv. `next` also requires `--actor` even for a read-only participant, and the agent passed `guest`. In `scheduler.recommend`, the actor only affects the explore/validate split, the self-exclusion from validation and the claim count, so a placeholder is safe for reading recommendations. Fixed in JOIN.md by `ForgeMesh-io/nexus#10`, merge `e986fcf`, CI `test` green.
+
 ## Unassisted volunteer trial (not run)
 
 **Deferred by the maintainer on 2026-11-29** in favour of checking the public copy-paste path in a real harness. Agent-simulated runs may be timed, but they are reported as simulations, not as this trial.
