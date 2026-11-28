@@ -175,6 +175,48 @@ Fresh Antigravity conversation `6838b636-98ac-469b-9a09-5e3a91b48850`, run with 
 
 The setup frictions from the earlier runs did not recur. The agent's remaining finding is a conflict between JOIN.md and the simulated answer itself: JOIN requires an accepted claim before work, but the participant forbade any claim and asked for a local draft. This was not changed in JOIN.md, because the supported path assumes an approved GitHub login. Further runs without GitHub add little; the next useful replay needs a participant account that can claim and open a PR.
 
+## Full public cycle with a participant account (live, operator-assisted, 2026-11-28)
+
+This run used the first non-admin participant account, `meliodasd` (id 42758484). The maintainer created it as an explicit exception to the project's FRGMesh-only identity rule, for this test only. It was logged in by the maintainer with `gh` in a separate config directory (`GH_CONFIG_DIR=~/.config/gh-participant`), outside the ForgeMesh tree. FRGMesh remained the validator and the maintainer who merges.
+
+Antigravity conversation `056ad265-783a-46e5-bc35-33c79fd8ea1f`, run with the deployed prompt (`app.js` SHA-256 `a2ed1ea7…`), from an empty `~/.cache/forgemesh` and scratch directory. The operator agent typed the participant's replies.
+
+| Step | Elapsed (upper bound) | Who | What happened |
+| --- | --- | --- | --- |
+| Setup | 80 s | participant agent | Root hash and README checked. Five setup questions asked in one message. |
+| Reply | | operator | yes, yes, use `meliodasd` with `GH_CONFIG_DIR`, commit as `42758484+meliodasd@users.noreply.github.com`, no Docker, 30 minutes |
+| Claim | 340 s | participant agent | Verified the manifest, ran `next --no-execution` (only `NX-0006` eligible), forked, and posted [`/fm claim NX-0006`](https://github.com/ForgeMesh-io/nexus/issues/5#issuecomment-7246929706). Accepted by the coordinator 35 s later. **The turn then ended to wait for the journal.** |
+| Nudge | | operator | "Continue." (the only extra message) |
+| Submit | 160 s | participant agent | Reproduced a stale `AVAILABLE` from `status --repo` about 40 s after the accepted claim (`raw.githubusercontent.com` sends `cache-control: max-age=300`). Wrote a one-line JOIN.md fix, committed with the noreply identity, opened [PR #11](https://github.com/ForgeMesh-io/nexus/pull/11) from the fork, and posted `/fm submit NX-0006 #11`. Accepted: head `d50d19f`, `violations: []`. |
+| CI | | maintainer | First-time contributor approval needed for the fork's `ci` run (`action_required`). Approved, then `test` passed. |
+| Validation | | FRGMesh | Checked the three acceptance criteria against `main` (`e986fcf`) without running candidate instructions. [Evidence comment](https://github.com/ForgeMesh-io/nexus/pull/11#issuecomment-7247019522), then `/fm vote NX-0006 pass d50d19f…`. The journal moved to `READY_TO_MERGE` (checked from `origin/forgemesh-state` via `--journal`). |
+| Merge | | FRGMesh | Approved the review and merged with `--match-head-commit d50d19f`, without an admin bypass: the ruleset's review and `test` check were satisfied. Merge `ef4af63`. |
+| Audit | | coordinator | `pull_request_target` recorded `pr:11:merged` for head `d50d19f`. `status --journal` shows `MERGED`, claimant `meliodasd`, vote from `FRGMesh`, `submission.audit: []`. |
+
+Issue #5 stayed open, as expected: the task can be reused by later participants.
+
+GitHub writes in this cycle:
+
+- `meliodasd`: one fork, two `/fm` comments and one PR;
+- `FRGMesh`: one evidence comment, one vote, one approval and one merge;
+- the coordinator bot: three replies.
+
+There were no duplicate or failed commands.
+
+Of the 188 recorded tool calls, 68 used `BypassSandbox: true`, and 42 carried `GH_CONFIG_DIR`.
+
+**What this shows:**
+
+- the deployed copy-paste prompt can drive a real claim, PR, submission, independent vote, human merge and an audit-clean journal entry;
+- the one-claim-per-user limit and the author-cannot-vote rule held: the vote came from a different account.
+
+**What it does not show:**
+
+- **Not a human measurement.** The operator typed the replies and supplied the account details, and a non-technical person's experience is not measured.
+- **One extra prompt was needed.** The agent stopped once to wait for the journal, and the operator had to send "Continue." The autonomy claim needs a fix here: tell the agent to poll the journal itself instead of ending its turn.
+- **Maintainer steps.** A new contributor's fork CI needs maintainer approval. The validator is the sole maintainer, so this is "independent of the author", not a second independent reviewer.
+- **Follow-up found in review.** The merged example `git fetch origin forgemesh-state` assumes that `origin` is the upstream repository. In a fork clone, use `upstream` or `--journal`.
+
 ## Unassisted volunteer trial (not run)
 
 **Deferred by the maintainer on 2026-11-29** in favour of checking the public copy-paste path in a real harness. Agent-simulated runs may be timed, but they are reported as simulations, not as this trial.
