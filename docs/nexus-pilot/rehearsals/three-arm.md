@@ -204,6 +204,46 @@ Each worker's four counted requests and four tool attempts include three zero-to
 
 The runner returns known input/output totals and their cached/reasoning subsets for each worker, alongside counters, stops, traces and reports. Unknown attempts remain separate; in a two-worker rehearsal, losing one response does not erase already settled usage from the other worker. A cited result from a two-line trusted fixture is not sufficient to open the frozen pools. First exercise real-model context limits, source scoping and worker isolation with non-frozen inputs. The runner must also preserve the interrupted-run policy: discard late output, and disqualify any arm whose final usage is unknown.
 
+### Runner qualification on a fictional block (2026-11-29)
+
+[three-arm-qualify.py](three-arm-qualify.py) runs one complete fictional block, in the order solo, then independent, then Nexus. It uses two invented tasks about a harbour ferry: `ferry-fares` reads two files and overlaps with `ferry-hours`. It also uses the unchanged `run_arm`, `archive` and `deliver` from [trial-budget.py](trial-budget.py), the common prompt with the four action shapes, a fresh engine per arm and a fresh Nexus ledger (`active_limit: 2`, `lease_seconds: 900`, `publication_limit: 0`, two distinct owners). The frozen manifest was not read.
+
+The 30 pass criteria were fixed before the run and cover metering and control only, not report count or quality. For each arm:
+- no unknown usage;
+- the sorted client receipts equal the sorted `prompt eval`/`eval` token pairs in that arm's engine log;
+- the per-worker limits held;
+- the counters equal the known usage;
+- the arm stopped within 900 s plus teardown;
+- no budget-accounting fault;
+- every report follows its own start;
+- every digest is the SHA-256 of the report text.
+
+For Nexus, there was no concurrent duplicate start, no `authorized`, `dispatch_started` or `published` event, both contributors were revoked and the ledger was stopped. For the handoff, the archives are unchanged and the whole block is delivered, with only ID, task and text.
+
+```sh
+unshare -Urn bash -c 'ip link set lo up; "$PYTHON" -I -u docs/nexus-pilot/rehearsals/three-arm-qualify.py \
+  "$ENGINE" "$WEIGHTS" "$(mktemp -u)"'
+```
+
+`ENGINE` is the Vulkan build of the same `llama-server` (`8f83d6c`, binary SHA-256 `7723f16b…`) on a Radeon RX 580, with `-ngl 99` and otherwise the flags above. It ran in a loopback-only user and network namespace. Runs 1–2 used the first prompt. Runs 3–4 added only the file line counts and the 128-line read limit: in runs 1–2 every model read past the end of the file and got `invalid_range`.
+
+| Run | Weights | Checks | Solo | Independent | Nexus |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Ministral 3B (`ee46f8f2…`) | 30/30 | 0 reports, 4 req., 23 s | 0 reports, 2×4 req., 41 s | 0 reports; 1 `busy`, then the other task; 2×6 req. (request limit), 55 s |
+| 2 | Qwen3 8B (`a7676d25…`) | 30/30 | 0 reports; repeated `already_started`, 10 req., 49 s | 0 reports; request limit, 50 s | 0 reports; 1 `busy`, then the other task, 51 s |
+| 3 | Ministral 3B | 30/30 | 1 report, 7 req., 8,322 tokens, 33 s | 2 reports, **same task, byte-identical**, 2×6 req., 55 s | 1 report; 2 `busy`, 2×6 req., 59 s |
+| 4 | Qwen3 8B | 30/30 | 1 report, 6 req., 3,440 tokens, 34 s | 2 reports, **same task, byte-identical**, 2×6 req., 66 s | 2 reports on **both tasks**; 1 `busy`, then the other task, 80 s |
+
+Every receipt matched the engine log in every arm, with `unknown: 0` throughout. The rejected actions were refused and counted. Examples are repeated `start`, an empty `{}` action, a report over 2,048 bytes, and reads outside the current task.
+
+**Qualified:** with this engine, `run_arm` meters, limits, stops and archives a complete three-arm block end to end, and the Nexus arm refuses concurrent duplicate starts.
+
+**Not qualified, and not evidence of value:**
+- **Report quality.** Every report is shallow. The run 4 Nexus `ferry-fares` report cites only `ferry.md:4` (winter hours) and does not compare the fares, so it would fail the rubric. These runs were not reviewed or scored. They are not a result on the frozen tasks.
+- **The duplicates.** In both independent arms the duplicates come from deterministic decoding (`temperature: 0`): two workers with the same prompt produce the same text. This is a property of the protocol's matched settings, not a measured coordination benefit.
+- **Worker isolation.** Workers are threads in one process. The model only emits JSON actions, so the dispatcher is the boundary. The OS isolation between separate harness processes was not tested.
+- **The frozen sources.** `docs/dev/BUILD.md` is 26,035 tokens, and the transcript grows with each action. A 128-line read may therefore exceed the 4,096-token slot (input plus a 768-token reserve) and end the worker with `prompt_too_large`. This was not checked on the frozen sources.
+
 ## Blind review and analysis (assessor/operator only)
 
 [ADR 005](../adr-005-comparison-evidence.md) limits the locked sheet to this comparison. It binds each sheet to the archived digests, and allows a labelled `model-reviewed` fallback when no consenting human reviewer exists. Obtain consent before timing people or collecting identifiers. Use a reviewer who did not generate, facilitate, or view any run. The operator assigns opaque report IDs, randomizes the complete batch (pre-register the seed privately), removes envelope metadata and coordination self-identifiers without changing claims, and withholds the ID → arm/run map until the reviewer locks all scores. Show opaque report ID, task ID, report text, and pinned evidence only. Save guesses at attribution or accidental unblinding before reveal. Do not allow an agent to grade its own output.
