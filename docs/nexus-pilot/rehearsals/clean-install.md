@@ -217,6 +217,8 @@ Of the 188 recorded tool calls, 68 used `BypassSandbox: true`, and 42 carried `G
 - **Maintainer steps.** A new contributor's fork CI needs maintainer approval. The validator is the sole maintainer, so this is "independent of the author", not a second independent reviewer.
 - **Follow-up found in review.** The merged example `git fetch origin forgemesh-state` assumes that `origin` is the upstream repository. In a fork clone, use `upstream` or `--journal`.
 
+**Fixed in [PR #12](https://github.com/ForgeMesh-io/nexus/pull/12)** (merge `e1f334c`, CI `test` passed): JOIN.md step 6 now tells the agent to recheck the journal about every 30 s for up to 10 minutes and continue in the same turn, and fetches `forgemesh-state` from the project URL into `FETCH_HEAD`. Not yet re-run in Antigravity.
+
 ## Unassisted volunteer trial (not run)
 
 **Deferred by the maintainer on 2026-11-29** in favour of checking the public copy-paste path in a real harness. Agent-simulated runs may be timed, but they are reported as simulations, not as this trial.
