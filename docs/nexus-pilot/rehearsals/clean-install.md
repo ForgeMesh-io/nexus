@@ -161,6 +161,20 @@ Fresh Antigravity conversation `9fe9df46-db7c-41d5-a7a0-430de8a80621`, run with 
 
 New friction: in step 6, the commands were shown as bare `python -m forgemesh`, which fails outside the venv. `next` also requires `--actor` even for a read-only participant, and the agent passed `guest`. In `scheduler.recommend`, the actor only affects the explore/validate split, the self-exclusion from validation and the claim count, so a placeholder is safe for reading recommendations. Fixed in JOIN.md by `ForgeMesh-io/nexus#10`, merge `e986fcf`, CI `test` green.
 
+### Replay after #10 (simulated, 2026-11-28)
+
+Fresh Antigravity conversation `6838b636-98ac-469b-9a09-5e3a91b48850`, run with the same deployed prompt and simulated answers, from an empty `~/.cache/forgemesh` and scratch directory.
+
+| Turn | Elapsed (upper bound) | What happened |
+| --- | --- | --- |
+| 1 | 50 s | Root hash and README checked, then the five setup questions asked in one message. |
+| 2 | 390 s | No further question. All 16 recorded `forgemesh` calls used `.venv/bin/python` from the tooling checkout: `verify`, `next --actor guest --no-execution`, `status` and `check-config`. Recreated the venv with `--clear`. Left an uncommitted 3-line `JOIN.md` change on `fm/NX-0006-clarify-no-github`, based on `e986fcf`. |
+
+- **Sandbox bypass:** 26 of the 100 tool calls recorded `BypassSandbox: true`.
+- **No GitHub writes:** the API showed no new issue or comment.
+
+The setup frictions from the earlier runs did not recur. The agent's remaining finding is a conflict between JOIN.md and the simulated answer itself: JOIN requires an accepted claim before work, but the participant forbade any claim and asked for a local draft. This was not changed in JOIN.md, because the supported path assumes an approved GitHub login. Further runs without GitHub add little; the next useful replay needs a participant account that can claim and open a PR.
+
 ## Unassisted volunteer trial (not run)
 
 **Deferred by the maintainer on 2026-11-29** in favour of checking the public copy-paste path in a real harness. Agent-simulated runs may be timed, but they are reported as simulations, not as this trial.
