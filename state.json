@@ -1,5 +1,5 @@
 {
- "clock": "2026-11-28T22:51:30Z",
+ "clock": "2026-11-28T22:53:49Z",
  "paused": false,
  "tasks": {
   "NX-0001": {
@@ -73,19 +73,20 @@
     {
      "actor": "meliodasd",
      "from": "2026-11-28T22:42:56Z",
-     "outcome": null,
-     "to": null
+     "outcome": "merged",
+     "to": "2026-11-28T22:53:49Z"
     }
    ],
    "block_reason": null,
    "claimant": "meliodasd",
-   "display_status": "READY_TO_MERGE",
+   "display_status": "MERGED",
    "id": "NX-0006",
    "lease_expires": null,
    "renewals": 0,
-   "status": "READY_TO_MERGE",
+   "status": "MERGED",
    "submission": {
     "at": "2026-11-28T22:46:25Z",
+    "audit": [],
     "author": "meliodasd",
     "head_sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
     "patch_id": "d4b4c8593badbb2c4477dc14b00d831ac00a3ff416df1878c081ccedcc9b0aeb",
