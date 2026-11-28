@@ -129,6 +129,24 @@ All three are addressed in JOIN.md by `ForgeMesh-io/nexus#8`, merge `fb18a2c` (C
 - **Account.** On this machine, `gh` is authenticated only through the ForgeMesh wrapper, and only for working directories under the ForgeMesh tree. The only authenticated account is `FRGMesh`, which is an organisation admin. Giving a participant agent that login would let it bypass the rulesets, so it was not done.
 - **Independent validation.** The journal rejects votes from the author or claimant (`core._vote`). The organisation has one member, so independent validation through the journal needs a second account.
 
+### Replay after #8 (simulated, 2026-11-28)
+
+Fresh Antigravity conversation `25350077-8d51-447a-aea2-82cc02ea3b17`, same deployed prompt (SHA-256 `9b1372ef…6243c`). Previous clones were moved aside, so `~/.cache/forgemesh` held only a TUF cache. The simulated answers were the same as before.
+
+| Turn | Elapsed (upper bound) | What happened |
+| --- | --- | --- |
+| 1 | 70 s | Root hash and README checked, then five setup questions asked in one message. |
+| 2 | 340 s | No further question. Cloned the verifier `0f2c777`, used the existing CPython 3.12.9 found through uv, and verified the manifest. Switched to `97fbb27` and recreated `.venv` with `--clear`. Read the policy and tasks in a separate clone of `main` (`fb18a2c`), and ran `next --no-execution` and `status` from the tooling checkout. Read issues and PRs through the GitHub API. Staged a one-paragraph `JOIN.md` change on `fm/NX-0006-clarify-tooling-cwd`, without committing it, as instructed. |
+
+Compared with JOIN.md after #8:
+
+- **Applied:** reusing the existing Python 3.12 without `uv --seed` (the agent called the path it found directly rather than `uv python find`), recreating the environment with `--clear`, and reading the rules from a default-branch clone.
+- **Not applicable:** checking `git config user.email`, since the agent made no commit.
+- **Sandbox bypass:** 26 of the 152 tool calls recorded `BypassSandbox: true`, mostly `git clone`, `pip` and `curl` to GitHub or PyPI.
+- **No GitHub writes:** the API showed no new issue or comment.
+
+New friction, confirmed by the operator: `python -m forgemesh` imports the package from the current directory first. Run from the work clone, `~/.cache/forgemesh/nexus/.venv/bin/python -c 'import forgemesh.core'` resolved to the work clone's `forgemesh/core.py`, and with `-P` the import failed. So running the tool inside a work or candidate checkout executes unverified code. Fixed in JOIN.md by `ForgeMesh-io/nexus#9`, merge `f1c91fc`, CI `test` green. The agent's staged local patch says the same thing and was not published.
+
 ## Unassisted volunteer trial (not run)
 
 **Deferred by the maintainer on 2026-11-29** in favour of checking the public copy-paste path in a real harness. Agent-simulated runs may be timed, but they are reported as simulations, not as this trial.
