@@ -1,5 +1,5 @@
 {
- "clock": "2026-11-28T22:35:24Z",
+ "clock": "2026-11-28T22:43:17Z",
  "paused": false,
  "tasks": {
   "NX-0001": {
@@ -69,14 +69,21 @@
   },
   "NX-0006": {
    "approval": null,
-   "attempts": [],
+   "attempts": [
+    {
+     "actor": "meliodasd",
+     "from": "2026-11-28T22:42:56Z",
+     "outcome": null,
+     "to": null
+    }
+   ],
    "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
+   "claimant": "meliodasd",
+   "display_status": "CLAIMED",
    "id": "NX-0006",
-   "lease_expires": null,
+   "lease_expires": "2026-11-29T22:42:56Z",
    "renewals": 0,
-   "status": "AVAILABLE",
+   "status": "CLAIMED",
    "submission": null,
    "votes": {}
   },
