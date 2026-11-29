@@ -242,7 +242,41 @@ Every receipt matched the engine log in every arm, with `unknown: 0` throughout.
 - **Report quality.** Every report is shallow. The run 4 Nexus `ferry-fares` report cites only `ferry.md:4` (winter hours) and does not compare the fares, so it would fail the rubric. These runs were not reviewed or scored. They are not a result on the frozen tasks.
 - **The duplicates.** In both independent arms the duplicates come from deterministic decoding (`temperature: 0`): two workers with the same prompt produce the same text. This is a property of the protocol's matched settings, not a measured coordination benefit.
 - **Worker isolation.** Workers are threads in one process. The model only emits JSON actions, so the dispatcher is the boundary. The OS isolation between separate harness processes was not tested.
-- **The frozen sources.** `docs/dev/BUILD.md` is 26,035 tokens, and the transcript grows with each action. A 128-line read may therefore exceed the 4,096-token slot (input plus a 768-token reserve) and end the worker with `prompt_too_large`. This was not checked on the frozen sources.
+- **The frozen sources.** `docs/dev/BUILD.md` is 26,035 tokens, and the transcript grows with each action. A 128-line read may therefore exceed the 4,096-token slot (input plus a 768-token reserve) and end the worker with `prompt_too_large`. This was checked in the second round below.
+
+### Second round: context fit, sampling and a model reviewer (2026-11-29)
+
+**Context fit, operator-side, no generation.** The operator read the frozen manifest and fetched `FRGMesh/anyps5` at `8cfc7e6`; both SHA-256 hashes matched. No contributor model saw the tasks or sources. For each pool, a script rendered the worst first-read prompt (the largest admitted window, 8,192 B, lines 80–156 of `BUILD.md`) with the native template and called `/tokenize` only. Result: 3,290 tokens with Ministral and 2,706 with Qwen3 8B; two such reads give 5,485 and 4,848. The 4,096-token slot cannot hold even one large read with the 768-token reserve.
+
+**Changes, all applied to every arm:**
+- `prepare_llama` takes `slot` (the engine's per-slot context) and `sampling` (`temperature`, `seed` only). The adapter test covers both settings and refuses other keys and a slot no larger than the reserve. Greedy decoding remains the default.
+- [three-arm-qualify.py](three-arm-qualify.py) gains `--ctx`, `--temperature`, `--seed`, `--order` and `--manifest/--source/--pool`. With `--seed`, each arm and worker gets its own seed, so the two workers no longer produce byte-identical text by construction.
+- The prompt adds the protocol's "do not execute commands, edit files or interact with GitHub". It also elides read excerpts from before the latest accepted report, and shows the latest result once instead of twice. The current task's reads stay in full.
+
+With `--ctx 24576` (two 12,288-token slots, which fit next to Ministral or Qwen3 8B on the 8 GiB card), the worst two-read prompt leaves more than 6,000 tokens of margin.
+
+| Run | Weights, sampling | Checks | Solo | Independent | Nexus |
+| --- | --- | --- | --- | --- | --- |
+| 5 | Ministral, `0.7`, seeds shared across arms | 30/30 | 0 reports, 5 req. | 1 report, 1 duplicate start | 1 report; no duplicate start |
+| 6 | Ministral, `0.7`, seeds per arm/worker | 30/30 | 0 reports, stopped after 3 req. | 2 reports, 2 duplicate starts | 0 reports |
+| 7 | Qwen3 8B, same seeds, with elision | 30/30 | 1 report, 12 req. (request limit) | 1 report; malformed actions | 1 report; one `busy`, then malformed actions |
+| 8 | Ministral, same seeds, with elision | 30/30 | 0 reports | 2 reports, 1 duplicate start | 0 reports |
+
+Runs 6 and 8 have identical solo and Nexus counters. Neither arm accepted a report, so elision never applied to them: seeded sampling is repeatable on this engine. The independent arms differ because elision applied after their first report. Every receipt still matched the engine log, with `unknown: 0`. The generators remain the weak point: most turns are repeated `start`, malformed actions or reports that restate a line without a usable next step.
+
+**Model reviewer, [model-review.py](model-review.py).** It follows the ADR 005 fallback:
+- it runs in Bubblewrap, with no network and a read-only view of only the evaluator packet, the public task menu, the engine and the weights;
+- it never opens the arm map;
+- it decides each criterion with greedy, schema-constrained output, then groups the accepted labels before the join;
+- `--join` then reads the operator archive. It marks the block `unscored` unless the sheet's IDs equal the archive's and every delivered text hashes to its archived digest.
+
+The run 8 block (two reports) joined as `model-reviewed`, with both reports rejected.
+
+**Calibration fails; the reviewer is not qualified.** [review-calibration/](review-calibration/) holds six invented ferry reports with operator labels written before any review: two `pass`, four `reject`. The rejects are a wrong line, a wrong fact, a bare restatement with no next step, and a fare claim that ignores the conflicting file. The labels are not a gold standard, only a check. Both local candidates from a family other than Ministral matched 4 of 6:
+- Qwen3.5 9B (`cd76ec20…`) passed the bare restatement and rejected the correct bicycle-fare conflict as not actionable;
+- Qwen3 8B (`a7676d25…`) passed the bare restatement and rejected the correct winter-hours report.
+
+A reviewer that passes a restatement with no next step would inflate exactly the outcome A9 counts. Tuning the prompt on these six items and then trusting it would be overfitting. **No scored run was started.** The frozen tasks have been read by the operator only, and no result on them exists to preserve.
 
 ## Blind review and analysis (assessor/operator only)
 

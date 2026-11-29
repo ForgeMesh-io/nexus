@@ -134,9 +134,15 @@ class Budget:
         return result
 
 
-def prepare_llama(port, prompt, *, native_template=False):
-    """Use a disposable 4,096-token slot; native templating is for trusted synthetic text only."""
-    slot, output = 4096, 768
+def prepare_llama(port, prompt, *, native_template=False, slot=4096, sampling=None):
+    """Reserve one whole disposable slot (match the engine's per-slot context); native templating is for trusted text only.
+
+    `sampling` is e.g. `{"temperature": 0.7, "seed": 1}`; default is greedy decoding.
+    """
+    output = 768
+    sampling = {"temperature": 0} if sampling is None else sampling
+    if set(sampling) - {"temperature", "seed"} or type(slot) is not int or slot <= output:
+        raise ValueError("invalid adapter settings")
 
     def send(deadline, stop):
         def post(path, body):
@@ -194,8 +200,8 @@ def prepare_llama(port, prompt, *, native_template=False):
         if len(tokens) + output >= slot:
             return NoAction("prompt_too_large"), Usage(0, 0)
         result = post("/completion", {"prompt": tokens, "n_predict": output, "n_cmpl": 1,
-                                     "cache_prompt": False, "stream": False, "temperature": 0,
-                                     "json_schema": {"type": "object"}})
+                                     "cache_prompt": False, "stream": False, "json_schema": {"type": "object"}}
+                      | sampling)
         count, generated = result.get("tokens_evaluated"), result.get("tokens_predicted")
         if type(count) is not int or count != len(tokens) or type(generated) is not int or generated < 0:
             return None, None

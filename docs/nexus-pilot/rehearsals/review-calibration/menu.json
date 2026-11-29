@@ -1,0 +1,19 @@
+[
+ {
+  "issue": 1,
+  "paths": [
+   "ferry.md"
+  ],
+  "task": "ferry-hours",
+  "title": "Check that the ferry timetable states the winter hours."
+ },
+ {
+  "issue": 2,
+  "paths": [
+   "ferry.md",
+   "fares.md"
+  ],
+  "task": "ferry-fares",
+  "title": "Check that the fare notes match the ferry guide."
+ }
+]

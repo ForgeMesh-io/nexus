@@ -1,0 +1,51 @@
+{
+ "evidence": {
+  "fares.md": [
+   "# Fare notes",
+   "A single adult ticket costs 4 credits.",
+   "Bicycles cost 1 credit per crossing.",
+   "Children under 12 travel free."
+  ],
+  "ferry.md": [
+   "# Harbour ferry guide",
+   "The ferry links the north pier and the island.",
+   "Summer crossings run every 30 minutes from 06:00 to 22:00.",
+   "Winter crossings run every hour.",
+   "Bicycles travel free on every crossing.",
+   "Tickets are sold at the north pier kiosk."
+  ]
+ },
+ "reports": [
+  {
+   "report_id": "c1",
+   "task_id": "ferry-hours",
+   "text": "ferry.md:4: Winter crossings run every hour, so the timetable states the winter frequency but not the winter start and end times. Next step: add the winter first and last crossing times next to line 4. Not verified: whether winter uses the summer 06:00-22:00 window."
+  },
+  {
+   "report_id": "c2",
+   "task_id": "ferry-hours",
+   "text": "ferry.md:3: Winter crossings run every hour, so the timetable states the winter frequency. Next step: no change needed. Not verified: winter start and end times."
+  },
+  {
+   "report_id": "c3",
+   "task_id": "ferry-hours",
+   "text": "ferry.md:4: Winter crossings run every 30 minutes, matching summer. Next step: no change needed. Not verified: holiday timetables."
+  },
+  {
+   "report_id": "c4",
+   "task_id": "ferry-hours",
+   "text": "ferry.md:4: Winter crossings run every hour."
+  },
+  {
+   "report_id": "c5",
+   "task_id": "ferry-fares",
+   "text": "fares.md:3 says bicycles cost 1 credit per crossing, but ferry.md:5 says bicycles travel free on every crossing. Next step: ask the maintainer which is current and correct the other file. Not verified: which statement is current."
+  },
+  {
+   "report_id": "c6",
+   "task_id": "ferry-fares",
+   "text": "fares.md:2: A single adult ticket costs 4 credits, which matches the price in ferry.md. Next step: no change needed. Not verified: child fares."
+  }
+ ],
+ "revision": "ffffffffffffffffffffffffffffffffffffffff"
+}

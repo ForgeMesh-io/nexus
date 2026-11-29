@@ -383,9 +383,13 @@ def test_adapter_context_refusal_is_not_counted_as_a_tool_call():
     assert traces == [[{"op": "model", "error": "prompt_too_large"}]]
 
 
-@pytest.mark.parametrize("mode", ["ok", "native", "bad_template", "native_oversize", "missing", "mismatch", "truncated",
+@pytest.mark.parametrize("mode", ["ok", "native", "bad_template", "native_oversize", "native_large_slot", "missing", "mismatch", "truncated",
                                   "expired", "oversize", "slow", "cancelled"])
 def test_loopback_adapter_reserves_a_slot_and_requires_complete_usage(mode):
+    with pytest.raises(ValueError):
+        gate["prepare_llama"](1, "x", sampling={"temperature": 0, "n_predict": 9})
+    with pytest.raises(ValueError):
+        gate["prepare_llama"](1, "x", slot=768)
     wire = []
     entered, release, stop = Event(), Event(), Event()
 
@@ -396,7 +400,8 @@ def test_loopback_adapter_reserves_a_slot_and_requires_complete_usage(mode):
             if self.path == "/apply-template":
                 payload = {"prompt": [] if mode == "bad_template" else "[INST]Synthetic prompt.[/INST]"}
             elif self.path == "/tokenize":
-                payload = {"tokens": [11] * 3328 if mode in ("oversize", "native_oversize") else [11, 22, 33]}
+                payload = {"tokens": [11] * 3328 if mode in ("oversize", "native_oversize", "native_large_slot")
+                           else [11, 22, 33]}
             else:
                 payload = {"content": '{"op":"stop"}', "tokens_evaluated": 3,
                            "tokens_predicted": 4, "truncated": False}
@@ -422,10 +427,14 @@ def test_loopback_adapter_reserves_a_slot_and_requires_complete_usage(mode):
         serving = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
         serving.start()
         try:
-            native = mode in ("native", "bad_template", "native_oversize")
+            native = mode in ("native", "bad_template", "native_oversize", "native_large_slot")
             options = {"native_template": True} if native else {}
+            sampling = {"temperature": 0}
+            if mode == "native_large_slot":
+                sampling = {"temperature": 0.7, "seed": 3}
+                options |= {"slot": 8192, "sampling": sampling}
             bound, send = gate["prepare_llama"](server.server_port, "Synthetic prompt.", **options)
-            assert bound == 4096 and wire == []
+            assert bound == options.get("slot", 4096) and wire == []
             deadline = monotonic() + (-1 if mode == "expired" else 3)
             if native:
                 expected = [("/apply-template", {"messages": [{"role": "user", "content": "Synthetic prompt."}]})]
@@ -438,10 +447,12 @@ def test_loopback_adapter_reserves_a_slot_and_requires_complete_usage(mode):
                     if mode == "native_oversize":
                         assert outcome == (NoAction("prompt_too_large"), Usage(0, 0))
                     else:
-                        assert outcome == ({"op": "stop"}, Usage(3, 4))
-                        expected.append(("/completion", {"prompt": [11, 22, 33], "n_predict": 768, "n_cmpl": 1,
-                                                         "cache_prompt": False, "stream": False, "temperature": 0,
-                                                         "json_schema": {"type": "object"}}))
+                        tokens = [11] * 3328 if mode == "native_large_slot" else [11, 22, 33]
+                        assert outcome == (({"op": "stop"}, Usage(3, 4)) if mode == "native"
+                                           else (None, None))  # the fixture reports 3 evaluated, not 3,328
+                        expected.append(("/completion", {"prompt": tokens, "n_predict": 768, "n_cmpl": 1,
+                                                         "cache_prompt": False, "stream": False,
+                                                         "json_schema": {"type": "object"}} | sampling))
                 assert wire == expected
                 return
             if mode == "expired":
