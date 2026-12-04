@@ -1,0 +1,22 @@
+{
+ "signatures": [
+  {
+   "keyid": "efeb006c1255391bb21bed5a555a988227a66e52f28beb5b1e057189770fa262",
+   "sig": "981aaf8d60e8dabf0dc0da12b0201902be8dab363ab541f2f7dfb4b622f3dc65cc6609855ed945f69d6dc2ee846f8567883d87d5b79d11fd5bec1dbb31694e0e"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2126-11-10T21:27:38Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "swarms/rehearsal/manifest.json": {
+    "hashes": {
+     "sha256": "33532e8667ac041c52bba76eaec8f544453f9aa83e015fb9702d4d1a100d2cdf"
+    },
+    "length": 322
+   }
+  },
+  "version": 2
+ }
+}

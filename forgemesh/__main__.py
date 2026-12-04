@@ -41,12 +41,17 @@ def _load_events(args) -> list[dict]:
 
 
 def cmd_next(args) -> int:
-    caps = set(args.capability or capabilities.detect()["tags"])
+    caps = {c for c in (args.capability or capabilities.detect()["tags"]) if not c.startswith("resource:")}
+    for res in getattr(args, "resource", None) or []:
+        if not res or not all(ch.isalnum() or ch in "-_" for ch in res):
+            raise SystemExit("invalid resource identifier")
+        caps.add(f"resource:{res}")
     state = fold(_load_events(args), until=datetime.now(timezone.utc))
     salt = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rec = scheduler.recommend(state, args.actor, caps, salt=salt)
-    rec["tasks"] = {tid: {**state.tasks[tid].definition, "status": state.display_status(state.tasks[tid])}
-                    for tid in rec["validate"] + rec["claim"]}
+    if "tasks" not in rec:
+        rec["tasks"] = {tid: {**state.tasks[tid].definition, "status": state.display_status(state.tasks[tid])}
+                        for tid in rec["validate"] + rec["claim"]}
     print(json.dumps(rec, indent=2))
     return 0
 
@@ -93,7 +98,7 @@ def cmd_attest(args) -> int:
     if not image:
         print("no image: pass --image or set validation.image in the task", file=sys.stderr)
         return 2
-    report = attest.run(task, Path(args.source), image)
+    report = attest.run(task, Path(args.source), image, gpu=args.gpu, include_logs=args.include_logs)
     print(json.dumps(report, indent=2))
     return 0 if report["predicate"]["passed"] else 1
 
@@ -129,6 +134,7 @@ def main(argv=None) -> int:
         if name == "next":
             s.add_argument("--actor", required=True)
             s.add_argument("--capability", action="append", help="override detected capability tags")
+            s.add_argument("--resource", action="append", help="opt in to a confirmed private resource ID")
         else:
             s.add_argument("--task")
         s.set_defaults(func=func)
@@ -154,6 +160,8 @@ def main(argv=None) -> int:
     s.add_argument("--task-file", required=True)
     s.add_argument("--source", required=True, help="git checkout of the commit under test")
     s.add_argument("--image")
+    s.add_argument("--gpu", action="store_true", help="explicitly approve DRM render-node access for GPU tasks")
+    s.add_argument("--include-logs", action="store_true", help="opt in to including scrubbed log tails in output")
     s.set_defaults(func=cmd_attest)
     s = sub.add_parser("verify", help="verify a swarm manifest through the official TUF registry")
     s.add_argument("--registry", required=True, help="base URL, e.g. https://forgemesh-io.github.io/registry")

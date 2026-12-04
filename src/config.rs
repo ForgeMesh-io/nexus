@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,9 +14,30 @@ use crate::core::{strings, text};
 
 static RESOURCE_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9_-]{0,39}\z").unwrap());
+pub(crate) const PENDING_ADMISSION: &str = ".admission-pending";
 
 pub fn valid_resource_id(id: &str) -> bool {
-    RESOURCE_ID.is_match(id)
+    !id.is_empty()
+        && id.chars().count() <= 48
+        && id
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ResourceFile {
+    Legacy {
+        version: u64,
+        resources: Vec<ResourceQuestion>,
+    },
+    Questions(BTreeMap<String, String>),
+}
+
+#[derive(Deserialize)]
+struct ResourceQuestion {
+    id: String,
+    question: String,
 }
 
 pub fn resources(root: &Path) -> Result<BTreeMap<String, String>> {
@@ -25,10 +47,30 @@ pub fn resources(root: &Path) -> Result<BTreeMap<String, String>> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let entries: BTreeMap<String, String> =
+    let file: ResourceFile =
         serde_json::from_slice(&raw).with_context(|| format!("parsing {}", path.display()))?;
+    let entries = match file {
+        ResourceFile::Legacy { version, resources } => {
+            ensure!(version == 1, "unsupported resource file version {version}");
+            let mut entries = BTreeMap::new();
+            for ResourceQuestion { id, question } in resources {
+                ensure!(valid_resource_id(&id), "invalid resource identifier {id:?}");
+                ensure!(
+                    !question.trim().is_empty(),
+                    "resource {id} needs a question"
+                );
+                ensure!(!entries.contains_key(&id), "duplicate resource id {id:?}");
+                entries.insert(id, question);
+            }
+            return Ok(entries);
+        }
+        ResourceFile::Questions(entries) => entries,
+    };
     for (id, question) in &entries {
-        ensure!(valid_resource_id(id), "invalid resource identifier {id:?}");
+        ensure!(
+            RESOURCE_ID.is_match(id),
+            "invalid resource identifier {id:?}"
+        );
         ensure!(
             question.ends_with('?')
                 && question.chars().count() <= 200
@@ -46,34 +88,24 @@ pub fn task(path: &Path) -> Result<Value> {
     )
 }
 
-pub fn load(root: &Path) -> Result<(Value, Vec<Value>)> {
-    let dir = root.join(".forgemesh");
-    let policy_validator = validator(include_str!("../forgemesh/schemas/policy.schema.json"))?;
-    let task_validator = validator(include_str!("../forgemesh/schemas/task.schema.json"))?;
-    let policy = validated(&dir.join("policy.json"), &policy_validator)?;
-    let resources = resources(root)?;
-    let tasks_dir = dir.join("tasks");
-    let mut paths = match fs::read_dir(&tasks_dir) {
-        Ok(items) => items
-            .map(|item| item.map(|i| i.path()))
-            .collect::<std::io::Result<Vec<_>>>()?,
-        Err(e) if e.kind() == ErrorKind::NotFound => vec![],
-        Err(e) => return Err(e).with_context(|| format!("reading {}", tasks_dir.display())),
-    };
-    paths.sort();
-    let mut tasks = vec![];
+pub fn validate_task_value(value: &Value, label: &str) -> Result<()> {
+    let v = validator(include_str!("../forgemesh/schemas/task.schema.json"))?;
+    if let Err(error) = v.validate(value) {
+        anyhow::bail!("{label}{}: {error}", error.instance_path());
+    }
+    Ok(())
+}
+
+pub fn check_task_collection(
+    policy: &Value,
+    resources: &BTreeMap<String, String>,
+    tasks: &[Value],
+) -> Result<()> {
+    let mut seen = BTreeSet::new();
     let mut fallback = false;
-    for path in paths
-        .iter()
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-    {
-        let task = validated(path, &task_validator)?;
+    for task in tasks {
         let id = text(&task["id"]);
-        ensure!(
-            path.file_stem().and_then(|s| s.to_str()) == Some(id),
-            "{}: file name must be <id>.json",
-            path.display()
-        );
+        ensure!(seen.insert(id), "duplicate task id {id}");
         ensure!(
             task["swarm"] == policy["swarm"],
             "{id}: swarm does not match policy"
@@ -91,7 +123,6 @@ pub fn load(root: &Path) -> Result<(Value, Vec<Value>)> {
         fallback |= requirements.is_empty()
             && strings(&task["depends_on"]).is_empty()
             && task["execution"] == "none";
-        tasks.push(task);
     }
     if !resources.is_empty() {
         ensure!(
@@ -108,7 +139,56 @@ pub fn load(root: &Path) -> Result<(Value, Vec<Value>)> {
     for id in deps.keys() {
         visit(id, &deps, &mut done, &mut visiting)?;
     }
+    Ok(())
+}
+
+pub fn load(root: &Path) -> Result<(Value, Vec<Value>)> {
+    let dir = root.join(".forgemesh");
+    let policy_validator = validator(include_str!("../forgemesh/schemas/policy.schema.json"))?;
+    let task_validator = validator(include_str!("../forgemesh/schemas/task.schema.json"))?;
+    let policy = validated(&dir.join("policy.json"), &policy_validator)?;
+    let resources = resources(root)?;
+    let tasks_dir = dir.join("tasks");
+    let paths = task_paths(&tasks_dir)?;
+    let mut tasks = vec![];
+    for path in &paths {
+        let task = validated(path, &task_validator)?;
+        let id = text(&task["id"]);
+        ensure!(
+            path.file_stem().and_then(|s| s.to_str()) == Some(id),
+            "{}: file name must be <id>.json",
+            path.display()
+        );
+        tasks.push(task);
+    }
+    ensure!(
+        paths == task_paths(&tasks_dir)?,
+        "task files changed while loading; retry check-config"
+    );
+    check_task_collection(&policy, &resources, &tasks)?;
     Ok((policy, tasks))
+}
+
+fn task_paths(tasks_dir: &Path) -> Result<Vec<std::path::PathBuf>> {
+    match fs::symlink_metadata(tasks_dir.join(PENDING_ADMISSION)) {
+        Ok(_) => anyhow::bail!("task admission is incomplete; run `forgemesh plan recover`"),
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e).context("checking pending task admission"),
+    }
+    let mut paths = match fs::read_dir(tasks_dir) {
+        Ok(items) => items
+            .map(|item| item.map(|i| i.path()))
+            .collect::<std::io::Result<Vec<_>>>()?,
+        Err(e) if e.kind() == ErrorKind::NotFound => vec![],
+        Err(e) => return Err(e).with_context(|| format!("reading {}", tasks_dir.display())),
+    };
+    paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
+    paths.sort();
+    match fs::symlink_metadata(tasks_dir.join(PENDING_ADMISSION)) {
+        Ok(_) => anyhow::bail!("task admission is incomplete; run `forgemesh plan recover`"),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(paths),
+        Err(e) => Err(e).context("checking pending task admission"),
+    }
 }
 
 fn visit<'a>(

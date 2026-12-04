@@ -1,0 +1,11 @@
+{
+  "codename": "REHEARSAL",
+  "description": "Check the first reservation",
+  "images": {},
+  "instructions": "AGENTS.md",
+  "nexus_ref": "97fbb27bb683ee41f851390aa6bdfc1e4d6fa424",
+  "protocol": 1,
+  "repository": "https://github.com/FRGMesh/nexus-join-rehearsal-wrgegoil",
+  "status": "alpha",
+  "swarm": "rehearsal"
+}

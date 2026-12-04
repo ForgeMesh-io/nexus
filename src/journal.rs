@@ -112,6 +112,7 @@ impl<'a> Journal<'a> {
         let state = crate::core::fold(events, Some(now))?;
         let mut snapshot = state.snapshot();
         snapshot["version"] = json!(1);
+        let dashboard = crate::dashboard::summarize(&snapshot, now)?;
         let jsonl = |values: &[Value]| -> Result<String> {
             let mut out = String::new();
             for value in values {
@@ -126,6 +127,10 @@ impl<'a> Journal<'a> {
             (
                 "state.json",
                 serde_json::to_string_pretty(&snapshot)? + "\n",
+            ),
+            (
+                "dashboard.json",
+                serde_json::to_string_pretty(&dashboard)? + "\n",
             ),
             ("decisions.jsonl", jsonl(&state.decisions)?),
             ("cursor.json", serde_json::to_string_pretty(cursor)? + "\n"),

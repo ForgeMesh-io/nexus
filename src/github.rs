@@ -58,6 +58,48 @@ impl GitHub {
         })
     }
 
+    pub fn planning_issue(&self, number: u64) -> Result<Value> {
+        ensure!(number > 0, "issue number must be positive");
+        let (body, _) = self
+            .request(
+                &self.url(&format!("/issues/{number}")),
+                "application/vnd.github+json",
+                None,
+            )?
+            .context("GitHub issue not found or inaccessible")?;
+        let issue: Value = serde_json::from_str(&body).context("invalid GitHub issue")?;
+        ensure!(
+            issue["number"] == number
+                && issue["state"] == "open"
+                && issue["pull_request"].is_null(),
+            "#{number} must be an open issue in the selected repository"
+        );
+        ensure!(
+            issue["updated_at"].as_str().is_some() && issue["html_url"].as_str().is_some(),
+            "GitHub issue is missing its permalink or update time"
+        );
+        Ok(issue)
+    }
+
+    pub fn check_user(&self, actor: &str) -> Result<()> {
+        let (body, _) = self
+            .request(
+                &format!("{}/user", self.api_base),
+                "application/vnd.github+json",
+                None,
+            )?
+            .context("GitHub user is unavailable")?;
+        let user: Value = serde_json::from_str(&body).context("invalid GitHub user response")?;
+        ensure!(
+            user["type"] == "User"
+                && user["login"]
+                    .as_str()
+                    .is_some_and(|login| login.eq_ignore_ascii_case(actor)),
+            "authenticated GitHub user does not match the session actor"
+        );
+        Ok(())
+    }
+
     fn request(
         &self,
         url: &str,
@@ -110,10 +152,10 @@ impl GitHub {
             if status == 404 {
                 return Ok(None);
             }
-            // Do not retry an ambiguous POST after a server error: the reply may already exist.
-            if attempt < 5
-                && (matches!(status.as_u16(), 403 | 429)
-                    || (status.is_server_error() && body.is_none()))
+            // A comment write may have reached GitHub. Reconcile it before any further attempt.
+            if body.is_none()
+                && attempt < 5
+                && (matches!(status.as_u16(), 403 | 429) || status.is_server_error())
             {
                 let header = |key| response.headers().get(key).and_then(|v| v.to_str().ok());
                 let min = if status.is_server_error() {
@@ -182,6 +224,10 @@ impl Inbox for GitHub {
             path.push_str(&format!("&since={since}"));
         }
         self.pages(&path)
+    }
+
+    fn issue_comments(&self, issue: u64) -> Result<Vec<Value>> {
+        self.pages(&format!("/issues/{issue}/comments"))
     }
 
     fn reply(&self, issue: u64, body: &str) -> Result<()> {

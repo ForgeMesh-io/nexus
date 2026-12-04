@@ -13,7 +13,7 @@
     "paused": {"type": "boolean", "default": false, "description": "Kill switch: no new claims, no automatic integration"},
     "lease_hours": {"type": "number", "minimum": 1, "maximum": 168, "default": 24},
     "max_renewals": {"type": "integer", "minimum": 0, "default": 6},
-    "max_active_claims_per_user": {"type": "integer", "minimum": 1, "default": 2},
+    "max_active_claims_per_user": {"type": "integer", "minimum": 1, "default": 1},
     "wip_limit_per_component": {"type": "integer", "minimum": 1, "default": 3},
     "required_passes": {
       "type": "object",

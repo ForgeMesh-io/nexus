@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import commands
 from .config import config_events
-from .core import IN_REVIEW, STATES, SYSTEM, fmt_time, fold, parse_time
+from .core import CHANGES_REQUESTED, IN_REVIEW, LEASED, STATES, SYSTEM, fmt_time, fold, parse_time
 from .fingerprint import patch_id
 from .journal import PushRejected, Store, merge_new
 
@@ -32,6 +32,21 @@ class Coordinator:
         self.now = now or (lambda: datetime.now(timezone.utc))
 
     # -- inbox -> events --------------------------------------------------
+    def _pull_details(self, pr_number: int, expected: dict) -> tuple[str, list[str], list[str]]:
+        raw_files = self.gh.pull_files(pr_number)
+        changed = sorted({
+            p
+            for f in raw_files
+            for p in (f.get("filename"), f.get("previous_filename"))
+            if p
+        })
+        violations = protected_violations(changed, self.policy.get("protected_paths", []))
+        patch = patch_id(self.gh.pull_diff(pr_number))
+        current = self.gh.pull(pr_number)
+        if any(current.get(k) != expected.get(k) for k in ("head", "base", "state", "changed_files")):
+            raise RuntimeError("pull request changed while reading its diff; retry reconciliation")
+        return patch, violations, changed
+
     def _submission(self, actor: str, pr_number: int) -> dict:
         try:
             pr = self.gh.pull(pr_number)
@@ -39,11 +54,12 @@ class Coordinator:
             return {"error": f"pull request #{pr_number} not found"}
         if pr.get("state") != "open":
             return {"error": f"pull request #{pr_number} is not open"}
-        files = [f["filename"] for f in self.gh.pull_files(pr_number)]
+        patch, violations, files = self._pull_details(pr_number, pr)
         return {
             "pr": pr_number, "head_sha": pr["head"]["sha"], "author": pr["user"]["login"],
-            "patch_id": patch_id(self.gh.pull_diff(pr_number)),
-            "violations": protected_violations(files, self.policy.get("protected_paths", [])),
+            "patch_id": patch,
+            "violations": violations,
+            "files": files,
         }
 
     def comment_events(self, since: str | None, known: set[str]) -> tuple[list[dict], str | None]:
@@ -73,7 +89,7 @@ class Coordinator:
         state = fold(events)
         out = []
         for t in state.tasks.values():
-            if t.status not in IN_REVIEW or not t.submission:
+            if t.status not in (IN_REVIEW | {CHANGES_REQUESTED}) or not t.submission:
                 continue
             n = t.submission["pr"]
             try:
@@ -86,10 +102,10 @@ class Coordinator:
             elif pr.get("state") == "closed":
                 out.append({**base, "id": f"pr:{n}:closed:{t.submission['head_sha']}", "kind": "pr_closed"})
             elif pr["head"]["sha"] != t.submission["head_sha"]:
-                files = [f["filename"] for f in self.gh.pull_files(n)]
+                patch, violations, files = self._pull_details(n, pr)
                 out.append({**base, "id": f"pr:{n}:head:{pr['head']['sha']}", "kind": "pr_updated",
-                            "head_sha": pr["head"]["sha"], "patch_id": patch_id(self.gh.pull_diff(n)),
-                            "violations": protected_violations(files, self.policy.get("protected_paths", []))})
+                            "head_sha": pr["head"]["sha"], "patch_id": patch,
+                            "violations": violations, "files": files})
         return out
 
     # -- one full cycle ---------------------------------------------------
@@ -116,23 +132,54 @@ class Coordinator:
         raise RuntimeError("could not publish the journal after several attempts")
 
     def _reply(self, events: list[dict], cursor: dict, now) -> int:
-        """Post one reply per decision. Best effort: a crash here can only cause a duplicate reply."""
+        """Post one reply per decision and one lease reminder (<20% remaining). Best effort."""
         state = fold(events, until=now)
         start = cursor.get("replied", 0)
         pending = [d for d in state.decisions[start:] if d.get("issue")]
         for d in pending:
             mark = "✅" if d["accepted"] else "❌"
             self.gh.comment(d["issue"], f"{mark} `{d['kind']}` {d.get('task') or ''} by @{d['actor']}: {d['message']}\n\n<!-- fm:{d['event']} -->")
-        if pending or start != len(state.decisions):
+        already_reminded = set(cursor.get("lease_reminders") or ())
+        new_reminders: list[str] = []
+        default_lease = float(state.policy.get("lease_hours", 24))
+        for tid, task in state.tasks.items():
+            if task.status not in LEASED or not task.lease_expires or not task.claimant:
+                continue
+            remaining = (task.lease_expires - now).total_seconds()
+            hours = float(task.definition.get("lease_hours") or default_lease)
+            total_secs = round(hours * 3600.0)
+            if remaining <= 0 or remaining * 5 >= total_secs:
+                continue
+            exp_str = fmt_time(task.lease_expires)
+            rkey = f"{tid}:{exp_str}"
+            if rkey in already_reminded:
+                continue
+            issue = next(
+                (ev.get("issue") for ev in reversed(events)
+                 if ev.get("task") == tid and ev.get("actor") == task.claimant
+                 and ev.get("kind") in ("claim", "renew") and (ev.get("issue") or 0) > 0),
+                None,
+            )
+            if issue:
+                self.gh.comment(
+                    issue,
+                    f"⏰ Lease reminder for `{tid}` (@{task.claimant}): less than 20% of your lease remains (expires {exp_str}). Comment `/fm renew {tid}` or `/fm release {tid}`.\n\n<!-- fm-reminder:{rkey} -->",
+                )
+                new_reminders.append(rkey)
+        if pending or start != len(state.decisions) or new_reminders:
             for _ in range(MAX_ATTEMPTS):
                 try:
                     self.store.sync()
-                    c = {**self.store.cursor(), "replied": max(len(state.decisions), self.store.cursor().get("replied", 0))}
+                    cur = self.store.cursor()
+                    reminders = sorted(set(cur.get("lease_reminders") or ()) | set(new_reminders))
+                    c = {**cur, "replied": max(len(state.decisions), cur.get("replied", 0))}
+                    if reminders:
+                        c["lease_reminders"] = reminders
                     self.store.write(self.store.events(), c, now, "Record replies")
                     break
                 except PushRejected:
                     continue
-        return len(pending)
+        return len(pending) + len(new_reminders)
 
 
 def labels_for(status: str) -> str:

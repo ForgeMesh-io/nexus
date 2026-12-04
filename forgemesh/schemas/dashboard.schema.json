@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgemesh-io.github.io/registry/schemas/v1/dashboard.schema.json",
+  "title": "ForgeMesh public dashboard projection (v1)",
+  "description": "Compact status summary derived from a swarm's public journal/state without personal data beyond GitHub logins.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "clock",
+    "paused",
+    "total_tasks",
+    "counts",
+    "active_participants",
+    "validation_queue",
+    "oldest_submission",
+    "validation_queue_age_seconds",
+    "needs_human_decision"
+  ],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "clock": { "type": ["string", "null"] },
+    "paused": { "type": "boolean" },
+    "total_tasks": { "type": "integer", "minimum": 0 },
+    "counts": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "active_participants": { "type": "integer", "minimum": 0 },
+    "validation_queue": { "type": "integer", "minimum": 0 },
+    "oldest_submission": { "type": ["string", "null"] },
+    "validation_queue_age_seconds": { "type": ["integer", "null"], "minimum": 0 },
+    "needs_human_decision": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["task_id", "status", "reason"],
+        "properties": {
+          "task_id": { "type": "string" },
+          "status": { "type": "string" },
+          "reason": { "type": "string" },
+          "actor": { "type": ["string", "null"] },
+          "pr": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  }
+}

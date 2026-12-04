@@ -7,10 +7,15 @@ use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
     fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Stdio},
     sync::LazyLock,
 };
+
+const MAX_CAPTURE_BYTES: usize = 1024 * 1024;
+const TAIL_BYTES: usize = 4000;
+const FORBIDDEN_MOUNTS: &[&str] = &["/var/run/docker.sock", "/run/docker.sock"];
 
 #[derive(Args)]
 pub struct Limits {
@@ -27,9 +32,16 @@ pub struct Limits {
 
 fn copy(source: &Path, dest: &Path) -> Result<()> {
     #[cfg(unix)]
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     fs::create_dir(dest)?;
+    #[cfg(unix)]
+    let owner_uid_1000 = dest.metadata()?.uid() == 1000;
+    #[cfg(not(unix))]
+    let owner_uid_1000 = true;
+    let file_base_mode = if owner_uid_1000 { 0o644 } else { 0o666 };
+    let dir_mode = if owner_uid_1000 { 0o755 } else { 0o777 };
+
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -54,7 +66,7 @@ fn copy(source: &Path, dest: &Path) -> Result<()> {
             fs::set_permissions(
                 &to,
                 fs::Permissions::from_mode(
-                    0o666 | (entry.metadata()?.permissions().mode() & 0o111),
+                    file_base_mode | (entry.metadata()?.permissions().mode() & 0o111),
                 ),
             )?;
         } else if kind.is_symlink() {
@@ -63,7 +75,7 @@ fn copy(source: &Path, dest: &Path) -> Result<()> {
         }
     }
     #[cfg(unix)]
-    fs::set_permissions(dest, fs::Permissions::from_mode(0o777))?;
+    fs::set_permissions(dest, fs::Permissions::from_mode(dir_mode))?;
     Ok(())
 }
 
@@ -72,9 +84,19 @@ fn checked_source(source: &Path) -> Result<PathBuf> {
         cfg!(target_os = "linux"),
         "sandbox execution currently requires Linux"
     );
+    ensure!(
+        !FORBIDDEN_MOUNTS.iter().any(|m| source == Path::new(m)),
+        "refusing to mount forbidden path {}",
+        source.display()
+    );
     let source = source
         .canonicalize()
         .context("resolving source directory")?;
+    ensure!(
+        !FORBIDDEN_MOUNTS.iter().any(|m| source == Path::new(m)),
+        "refusing to mount forbidden path {}",
+        source.display()
+    );
     let home = std::env::home_dir()
         .context("could not identify the home directory")?
         .canonicalize()?;
@@ -85,7 +107,69 @@ fn checked_source(source: &Path) -> Result<PathBuf> {
     Ok(source)
 }
 
-fn run(image: &str, source: &Path, command: &[OsString], limits: &Limits) -> Result<Output> {
+struct RunCapture {
+    code: i32,
+    success: bool,
+    log_sha256: String,
+    log_tail: String,
+}
+
+fn drain_bounded(
+    reader: &mut impl Read,
+    sink: Option<&mut dyn Write>,
+) -> Result<(Sha256, Vec<u8>)> {
+    let mut hasher = Sha256::new();
+    let mut tail = Vec::new();
+    let mut total = 0usize;
+    let mut buf = [0u8; 8192];
+    let mut sink = sink;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let chunk = &buf[..n];
+        hasher.update(chunk);
+        if total < MAX_CAPTURE_BYTES {
+            let take = n.min(MAX_CAPTURE_BYTES - total);
+            tail.extend_from_slice(&chunk[..take]);
+            if tail.len() > TAIL_BYTES {
+                let drop = tail.len() - TAIL_BYTES;
+                tail.drain(..drop);
+            }
+            total += take;
+        }
+        if let Some(ref mut w) = sink {
+            let _ = w.write_all(chunk);
+        }
+    }
+    Ok((hasher, tail))
+}
+
+fn render_nodes() -> Result<Vec<PathBuf>> {
+    let mut nodes = vec![];
+    for entry in fs::read_dir("/dev/dri").context("opening DRM devices")? {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.strip_prefix("renderD"))
+            .is_some_and(|n| n.parse::<u32>().is_ok())
+        {
+            nodes.push(entry.path());
+        }
+    }
+    ensure!(!nodes.is_empty(), "no DRM render nodes available");
+    Ok(nodes)
+}
+
+fn run_streamed(
+    image: &str,
+    source: &Path,
+    command: &[OsString],
+    limits: &Limits,
+    forward_io: bool,
+) -> Result<RunCapture> {
     static DIGEST: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\A[a-z0-9][a-z0-9._/-]*(?::[0-9]+/[a-z0-9._/-]+)?(?::[a-zA-Z0-9_.-]+)?@sha256:[0-9a-f]{64}\z").unwrap()
     });
@@ -150,20 +234,7 @@ fn run(image: &str, source: &Path, command: &[OsString], limits: &Limits) -> Res
         &format!("type=bind,src={path},dst=/work"),
     ]);
     if limits.gpu {
-        let mut nodes = vec![];
-        for entry in fs::read_dir("/dev/dri").context("opening DRM devices")? {
-            let entry = entry?;
-            if entry
-                .file_name()
-                .to_str()
-                .and_then(|s| s.strip_prefix("renderD"))
-                .is_some_and(|n| n.parse::<u32>().is_ok())
-            {
-                nodes.push(entry.path());
-            }
-        }
-        ensure!(!nodes.is_empty(), "no DRM render nodes available");
-        for node in nodes {
+        for node in render_nodes()? {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
@@ -174,7 +245,7 @@ fn run(image: &str, source: &Path, command: &[OsString], limits: &Limits) -> Res
             docker.arg("--device").arg(node);
         }
     }
-    docker
+    let mut child = docker
         .args([
             "--entrypoint",
             "timeout",
@@ -184,19 +255,63 @@ fn run(image: &str, source: &Path, command: &[OsString], limits: &Limits) -> Res
             &limits.timeout.to_string(),
         ])
         .args(command)
-        .output()
-        .context("running Docker sandbox")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running Docker sandbox")?;
+
+    let mut out_pipe = child.stdout.take().context("missing stdout pipe")?;
+    let mut err_pipe = child.stderr.take().context("missing stderr pipe")?;
+    let (res_out, res_err) = std::thread::scope(|s| {
+        let h1 = s.spawn(move || {
+            let mut out = std::io::stdout();
+            let sink: Option<&mut dyn Write> = if forward_io { Some(&mut out) } else { None };
+            drain_bounded(&mut out_pipe, sink)
+        });
+        let h2 = s.spawn(move || {
+            let mut err = std::io::stderr();
+            let sink: Option<&mut dyn Write> = if forward_io { Some(&mut err) } else { None };
+            drain_bounded(&mut err_pipe, sink)
+        });
+        (h1.join(), h2.join())
+    });
+    let (h_out, mut tail_out) =
+        res_out.map_err(|_| anyhow::anyhow!("stdout reader panicked"))??;
+    let (_, tail_err) = res_err.map_err(|_| anyhow::anyhow!("stderr reader panicked"))??;
+    let status = child.wait().context("waiting for Docker sandbox")?;
+
+    let mut combined = h_out;
+    combined.update(&tail_err);
+    let log_sha256: String = combined
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    tail_out.extend_from_slice(&tail_err);
+    if tail_out.len() > TAIL_BYTES {
+        let drop = tail_out.len() - TAIL_BYTES;
+        tail_out.drain(..drop);
+    }
+    Ok(RunCapture {
+        code: status.code().unwrap_or(1),
+        success: status.success(),
+        log_sha256,
+        log_tail: String::from_utf8_lossy(&tail_out).into_owned(),
+    })
 }
 
 pub fn execute(image: &str, source: &Path, command: &[OsString], limits: &Limits) -> Result<i32> {
-    use std::io::{Write, stderr, stdout};
-    let output = run(image, source, command, limits)?;
-    stdout().lock().write_all(&output.stdout)?;
-    stderr().lock().write_all(&output.stderr)?;
-    Ok(output.status.code().unwrap_or(1))
+    let cap = run_streamed(image, source, command, limits, true)?;
+    Ok(cap.code)
 }
 
-pub fn attest(task_file: &Path, source: &Path, image: Option<&str>, gpu: bool) -> Result<Value> {
+pub fn attest(
+    task_file: &Path,
+    source: &Path,
+    image: Option<&str>,
+    gpu: bool,
+    include_logs: bool,
+) -> Result<Value> {
     let task = config::task(task_file)?;
     ensure!(
         task.get("execution").is_none_or(|v| v == "container"),
@@ -223,11 +338,29 @@ pub fn attest(task_file: &Path, source: &Path, image: Option<&str>, gpu: bool) -
         matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid source commit"
     );
+    let tree = Command::new("git")
+        .current_dir(&source)
+        .args(["ls-tree", "-r", "-z", sha])
+        .output()?;
+    ensure!(tree.status.success(), "could not inspect the source tree");
+    ensure!(
+        !tree
+            .stdout
+            .split(|&b| b == 0)
+            .filter(|entry| !entry.is_empty())
+            .any(|entry| {
+                entry.starts_with(b"160000 ")
+                    || entry
+                        .iter()
+                        .position(|&b| b == b'\t')
+                        .is_some_and(|i| &entry[i + 1..] == b".gitmodules")
+            }),
+        "submodules are not supported in committed-tree attestation"
+    );
     let stage = tempfile::tempdir()?;
     let archive = stage.path().join("source.tar");
     let checkout = stage.path().join("checkout");
     fs::create_dir(&checkout)?;
-    // shortcut: git archive excludes submodules; use a pinned recursive checkout when a task needs them.
     ensure!(
         Command::new("git")
             .current_dir(&source)
@@ -255,20 +388,16 @@ pub fn attest(task_file: &Path, source: &Path, image: Option<&str>, gpu: bool) -
     };
     let mut results = vec![];
     for cmd in commands {
-        let output = run(
+        let capture = run_streamed(
             image,
             &checkout,
             &["sh".into(), "-c".into(), cmd.into()],
             &limits,
+            false,
         )?;
-        let mut hash = Sha256::new();
-        hash.update(output.stdout);
-        hash.update(output.stderr);
-        let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        results.push(
-            json!({"command": cmd, "exit_code": output.status.code().unwrap_or(1),
-            "passed": output.status.success(), "log_sha256": digest, "log_tail": ""}),
-        );
+        results.push(json!({"command": cmd, "exit_code": capture.code,
+            "passed": capture.success, "log_sha256": capture.log_sha256,
+            "log_tail": if include_logs { capture.log_tail } else { String::new() }}));
     }
     let passed = results.iter().all(|r| r["passed"] == true);
     let caps = crate::capabilities::detect();

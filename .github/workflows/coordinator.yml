@@ -66,11 +66,10 @@ jobs:
           cargo +1.96.0 build --locked --release
       - name: Prepare state clone
         env:
-          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           git init -q state
-          git -C state remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git -C state remote add origin "https://github.com/${REPO}.git"
       - name: Coordinate
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -83,4 +82,8 @@ jobs:
           if [ -n "$FULL_SCAN" ]; then args+=(--full-scan); fi
           coordinator=(python -m forgemesh)
           if [ -n "$RUST_COORDINATOR" ]; then coordinator=(nexus/target/release/forgemesh); fi
+          basic_auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="Authorization: basic ${basic_auth}"
           "${coordinator[@]}" coordinate --repo "$REPO" --state-dir state --config-root swarm "${args[@]}"

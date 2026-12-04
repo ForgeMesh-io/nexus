@@ -124,8 +124,34 @@ echo 'sandbox output'
     assert_eq!(report["subject"][0]["digest"]["gitCommit"], sha);
     assert_eq!(report["predicate"]["passed"], true);
     assert!(!String::from_utf8_lossy(&result.stdout).contains("sandbox output"));
-    let mut native = definition;
+    let mut native = definition.clone();
     native["execution"] = json!("native");
     fs::write(&task, native.to_string()).unwrap();
     assert!(!attest().status.success());
+
+    let source_dir = Path::new(source);
+    fs::write(&task, definition.to_string()).unwrap();
+    fs::write(source_dir.join(".gitmodules"), "[submodule \"sub\"]\n").unwrap();
+    git(source_dir, &["add", ".gitmodules"]);
+    git(
+        source_dir,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-qm",
+            "Add submodule manifest",
+        ],
+    );
+    let sub_result = attest();
+    assert!(!sub_result.status.success());
+    assert!(
+        String::from_utf8_lossy(&sub_result.stderr).contains("submodules"),
+        "{}",
+        String::from_utf8_lossy(&sub_result.stderr)
+    );
 }

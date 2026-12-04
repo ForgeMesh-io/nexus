@@ -197,10 +197,34 @@ def verify_anchor(root_bytes: bytes, expected_sha256: str) -> None:
         raise TrustError(f"trust anchor mismatch: expected {expected_sha256}, got {got}. STOP: do not continue.")
 
 
+def _validate_registry_url(url: str) -> None:
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    loopback = host in ("127.0.0.1", "::1", "localhost")
+    if parsed.scheme == "https" or (parsed.scheme == "http" and loopback):
+        return
+    raise TrustError(f"registry URL must use HTTPS (only loopback allows plain HTTP): {url}")
+
+
+def _check_versions(store_dir: Path, root_v: int, ts_v: int, snap_v: int, tgt_v: int) -> dict[str, int]:
+    path = store_dir / "versions.json"
+    current = {"root": root_v, "timestamp": ts_v, "snapshot": snap_v, "targets": tgt_v}
+    if path.exists():
+        prev = json.loads(path.read_text())
+        for role in ("root", "timestamp", "snapshot", "targets"):
+            if current[role] < int(prev.get(role, 0)):
+                raise TrustError(f"{role} version {current[role]} is older than persisted {prev[role]} (rollback blocked)")
+    return current
+
+
 def fetch_verified(metadata_url: str, targets_url: str, anchor_sha256: str, swarm: str, name: str,
                    cache: Path, fetcher=None, root_bytes: bytes | None = None) -> bytes:
     """Download ``swarms/<swarm>/<name>`` and return its bytes only if fully verified by TUF."""
     from tuf.ngclient import Updater
+    if fetcher is None:
+        _validate_registry_url(metadata_url)
+        _validate_registry_url(targets_url)
     cache = Path(cache)
     meta_dir = cache / "metadata"
     meta_dir.mkdir(parents=True, exist_ok=True)
@@ -219,11 +243,17 @@ def fetch_verified(metadata_url: str, targets_url: str, anchor_sha256: str, swar
                  target_base_url=targets_url, fetcher=fetcher, bootstrap=None)
     try:
         up.refresh()
+        root_m = json.loads((meta_dir / "root.json").read_text())["signed"]
+        ts_m = json.loads((meta_dir / "timestamp.json").read_text())["signed"]
+        snap_m = json.loads((meta_dir / "snapshot.json").read_text())["signed"]
+        tgt_m = json.loads((meta_dir / "targets.json").read_text())["signed"]
+        versions = _check_versions(cache, root_m["version"], ts_m["version"], snap_m["version"], tgt_m["version"])
         info = up.get_targetinfo(f"swarms/{swarm}/{name}")
         if info is None:
             raise TrustError(f"swarms/{swarm}/{name} is not signed by the official registry")
         (cache / "targets").mkdir(parents=True, exist_ok=True)
         path = up.find_cached_target(info) or up.download_target(info)
+        (cache / "versions.json").write_text(json.dumps(versions))
     except TrustError:
         raise
     except Exception as e:  # any TUF failure is a trust failure

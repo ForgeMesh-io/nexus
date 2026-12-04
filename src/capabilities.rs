@@ -22,7 +22,6 @@ fn has_tool(name: &str) -> bool {
 }
 
 fn probe(tool: &str, args: &[&str]) -> String {
-    // shortcut: bounded Linux probes only, add platform-specific probes when needed.
     if !cfg!(target_os = "linux") || !has_tool(tool) || !has_tool("timeout") {
         return String::new();
     }
@@ -32,6 +31,68 @@ fn probe(tool: &str, args: &[&str]) -> String {
         .output()
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
         .unwrap_or_default()
+}
+
+fn windows_probe() -> String {
+    if !cfg!(target_os = "windows") || !has_tool("powershell") {
+        return String::new();
+    }
+    Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$cs = Get-CimInstance Win32_ComputerSystem | Select-Object -Property TotalPhysicalMemory; $gpu = @(Get-CimInstance Win32_VideoController | Select-Object -Property Name,DriverVersion); @{TotalPhysicalMemory=$cs.TotalPhysicalMemory; Gpus=$gpu} | ConvertTo-Json -Compress",
+        ])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+pub fn parse_windows_cim_json(raw: &str) -> (u64, Vec<(String, Option<String>)>) {
+    let Ok(val) = serde_json::from_str::<Value>(raw.trim()) else {
+        return (0, vec![]);
+    };
+    let mem_gb = val["TotalPhysicalMemory"]
+        .as_u64()
+        .map_or(0, |b| b / (1024 * 1024 * 1024));
+    let mut gpus = vec![];
+    match &val["Gpus"] {
+        Value::Array(items) => {
+            for item in items {
+                if let Some(name) = item["Name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let driver = item["DriverVersion"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    gpus.push((name.to_owned(), driver));
+                }
+            }
+        }
+        Value::Object(item) => {
+            if let Some(name) = item
+                .get("Name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let driver = item
+                    .get("DriverVersion")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                gpus.push((name.to_owned(), driver));
+            }
+        }
+        _ => {}
+    }
+    (mem_gb, gpus)
 }
 
 pub fn detect() -> Value {
@@ -80,6 +141,14 @@ pub fn detect() -> Value {
         tags.insert("gpu:vulkan".into());
         gpus.push((name.to_owned(), Some(driver.to_owned())));
     }
+    let win_info = if cfg!(target_os = "windows") {
+        parse_windows_cim_json(&windows_probe())
+    } else {
+        (0, vec![])
+    };
+    if gpus.is_empty() && !win_info.1.is_empty() {
+        gpus.extend(win_info.1);
+    }
     if gpus.is_empty() {
         for line in probe("lspci", &[]).lines().filter(|l| {
             ["VGA", "3D controller", "Display controller"]
@@ -124,7 +193,7 @@ pub fn detect() -> Value {
             tags.insert(format!("cpu:{n}c"));
         }
     }
-    let ram = fs::read_to_string("/proc/meminfo")
+    let linux_ram = fs::read_to_string("/proc/meminfo")
         .ok()
         .and_then(|s| {
             s.lines().find_map(|l| {
@@ -137,6 +206,7 @@ pub fn detect() -> Value {
         })
         .unwrap_or(0)
         / (1024 * 1024);
+    let ram = if linux_ram > 0 { linux_ram } else { win_info.0 };
     for n in [8, 16, 32, 64] {
         if ram >= n {
             tags.insert(format!("ram:{n}g"));
@@ -147,4 +217,23 @@ pub fn detect() -> Value {
         .map(|(name, driver)| json!({"name": name, "driver": driver}))
         .collect();
     json!({"tags": tags, "gpus": gpus, "cpus": cpus, "ram_gb": ram})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_windows_cim_json;
+
+    #[test]
+    fn windows_cim_parser_extracts_ram_and_gpus_without_identifiers() {
+        let sample = r#"{"TotalPhysicalMemory":34359738368,"Gpus":[{"Name":"NVIDIA GeForce RTX 4070","DriverVersion":"31.0.15.5186","PNPDeviceID":"SECRET"}]}"#;
+        let (ram, gpus) = parse_windows_cim_json(sample);
+        assert_eq!(ram, 32);
+        assert_eq!(gpus.len(), 1);
+        assert_eq!(gpus[0].0, "NVIDIA GeForce RTX 4070");
+
+        let single = r#"{"TotalPhysicalMemory":17179869184,"Gpus":{"Name":"AMD Radeon RX 580","DriverVersion":"31.0.21912.14"}}"#;
+        let (ram2, gpus2) = parse_windows_cim_json(single);
+        assert_eq!(ram2, 16);
+        assert_eq!(gpus2[0].0, "AMD Radeon RX 580");
+    }
 }

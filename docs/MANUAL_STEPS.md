@@ -17,7 +17,7 @@ Things that cannot (or must not) be automated by an agent. Tick them in a tracki
 - [ ] Settings → Actions → General: "Read repository contents" default token permission; do not allow Actions to approve pull requests; require approval for workflows from first-time contributors (all outside contributors for sensitive swarms).
 - [ ] Secret scanning, push protection, Dependabot alerts, private vulnerability reporting: enabled.
 - [ ] Create and pin the "ForgeMesh coordination" issue.
-- [ ] Replace `__NEXUS_SHA__` in `.github/workflows/forgemesh.yml`.
+- [ ] Confirm that the generated `.github/workflows/forgemesh.yml` pins both `uses` and `nexus-ref` to the same reviewed commit. For the Rust path, confirm `rust-coordinator: true`.
 
 ## Rust coordinator pilot
 

@@ -10,6 +10,6 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
-ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/home/forge/.cargo PATH=/usr/local/cargo/bin:$PATH
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo CARGO_TARGET_DIR=/tmp/target PATH=/usr/local/cargo/bin:$PATH
 USER 1000:1000
 LABEL org.opencontainers.image.description="ForgeMesh VIE research environment"

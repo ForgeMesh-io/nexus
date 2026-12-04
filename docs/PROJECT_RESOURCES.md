@@ -12,6 +12,8 @@ In the verified swarm's protected `.forgemesh/resources.json`, map IDs to plain 
 }
 ```
 
+Current Rust and Python readers also accept the legacy `{"version": 1, "resources": [{"id": "…", "question": "…"}]}` format. Keep the existing format until every deployed reader accepts the map.
+
 Put `"resource:vita-device"` in the task's `hardware` capability list. All listed requirements must be met to recommend that work, including for independent validators. Omitting the tag keeps a task open to participants without that resource. Resource availability is advisory and local; the GitHub coordinator does not verify possession or grant access.
 
 For a swarm that declares private resources, maintain at least one independent task that needs neither special capabilities nor code execution (`"execution": "none"`). Keep a pipeline of useful work not gated on proprietary material: public-source research, algorithm changes against synthetic cases, documentation, and independent testing of public behavior. Split a resource-dependent validation run from the work others can do; link the related tasks and describe what each check can prove.

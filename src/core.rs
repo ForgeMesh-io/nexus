@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-type Clock = DateTime<Utc>;
+pub type Clock = DateTime<Utc>;
 pub const SYSTEM: &str = "@system";
 pub fn time(t: Clock) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
@@ -65,8 +65,9 @@ impl Default for Pressure {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct Policy {
+    pub swarm: String,
     pub paused: bool,
-    lease_hours: f64,
+    pub lease_hours: f64,
     max_renewals: u64,
     max_active_claims_per_user: u64,
     pub wip_limit_per_component: u64,
@@ -78,13 +79,20 @@ pub struct Policy {
     pub validation_pressure: Pressure,
 }
 
+impl Policy {
+    pub fn swarm_name(&self) -> &str {
+        &self.swarm
+    }
+}
+
 impl Default for Policy {
     fn default() -> Self {
         Self {
+            swarm: String::new(),
             paused: false,
             lease_hours: 24.,
             max_renewals: 6,
-            max_active_claims_per_user: 2,
+            max_active_claims_per_user: 1,
             wip_limit_per_component: 3,
             required_passes: Passes::default(),
             maintainer_approval_from: Risk::High,
@@ -94,6 +102,10 @@ impl Default for Policy {
             validation_pressure: Pressure::default(),
         }
     }
+}
+
+fn default_execution() -> String {
+    "container".into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,10 +121,21 @@ pub struct Definition {
     pub components: Vec<String>,
     #[serde(default)]
     pub hardware: Vec<String>,
+    #[serde(default = "default_execution")]
+    pub execution: String,
     #[serde(default)]
     files: Vec<String>,
     parallel_group: Option<String>,
     lease_hours: Option<f64>,
+}
+
+impl Definition {
+    pub fn raw_files(&self) -> &[String] {
+        &self.files
+    }
+    pub fn raw_lease_hours(&self) -> Option<f64> {
+        self.lease_hours
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -138,7 +161,7 @@ impl Status {
     pub fn claimable(self) -> bool {
         matches!(self, Available | Expired)
     }
-    fn leased(self) -> bool {
+    pub fn leased(self) -> bool {
         matches!(self, Claimed | InProgress | ChangesRequested)
     }
     pub fn review(self) -> bool {
@@ -166,12 +189,12 @@ pub struct Task {
     pub definition: Definition,
     pub status: Status,
     pub claimant: Option<String>,
-    lease_expires: Option<Clock>,
+    pub lease_expires: Option<Clock>,
     renewals: u64,
     pub submission: Value,
     pub votes: BTreeMap<String, Value>,
     approval: Value,
-    attempts: Vec<Value>,
+    pub attempts: Vec<Value>,
     block_reason: Value,
 }
 
@@ -221,7 +244,8 @@ pub fn glob_matches(pattern: &str, path: &str) -> bool {
     glob::Pattern::new(&normal).map_or(pattern == path, |p| p.matches(path))
 }
 
-fn overlap(a: &str, b: &str) -> bool {
+/// Returns true if two repository path globs overlap.
+pub fn paths_overlap(a: &str, b: &str) -> bool {
     let prefix = |s: &str| s.find(['*', '?', '[']).unwrap_or(s.len());
     glob_matches(a, b)
         || glob_matches(b, a)
@@ -259,7 +283,7 @@ impl State {
                         && d.parallel_group == od.parallel_group)
                     && d.files
                         .iter()
-                        .any(|a| od.files.iter().any(|b| overlap(a, b)))
+                        .any(|a| od.files.iter().any(|b| paths_overlap(a, b)))
             })
             .map(|t| t.definition.id.as_str())
             .collect()
@@ -316,6 +340,18 @@ impl State {
         self.maintainer(actor) || self.policy.trusted_validators.iter().any(|m| m == actor)
     }
 
+    fn leased_count_for(&self, actor: &str) -> u64 {
+        self.tasks
+            .values()
+            .filter(|t| {
+                t.status.leased()
+                    && t.claimant
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(actor))
+            })
+            .count() as u64
+    }
+
     fn evaluate(&self, task: &mut Task, now: Clock) -> Result<String> {
         let sha = &task.submission["head_sha"];
         let by_verdict = |verdict| {
@@ -336,16 +372,31 @@ impl State {
         };
         let fails = by_verdict("fail");
         if fails.iter().any(|v| self.trusted(v)) || fails.len() as u64 >= needed {
+            let other_leased = task
+                .claimant
+                .as_deref()
+                .map(|c| self.leased_count_for(c))
+                .unwrap_or(0);
+            let reason = fails
+                .iter()
+                .map(|v| format!("@{v}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if other_leased >= self.policy.max_active_claims_per_user {
+                task.end_attempt(now, "changes_requested_at_lease_limit");
+                task.status = Available;
+                task.claimant = None;
+                task.lease_expires = None;
+                task.submission = Value::Null;
+                task.votes.clear();
+                task.approval = Value::Null;
+                return Ok(format!(
+                    "changes requested by validators: {reason}; claimant already holds an active lease so task is available again"
+                ));
+            }
             task.lease_expires = Some(self.lease(task, now)?);
             task.status = ChangesRequested;
-            return Ok(format!(
-                "changes requested by validators: {}",
-                fails
-                    .iter()
-                    .map(|v| format!("@{v}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+            return Ok(format!("changes requested by validators: {reason}"));
         }
         let passes = by_verdict("pass");
         let mut missing = vec![];
@@ -406,11 +457,7 @@ impl State {
                     "blocked by unfinished dependencies: {}",
                     missing.join(", ")
                 );
-                let active = self
-                    .tasks
-                    .values()
-                    .filter(|t| t.claimant.as_deref() == Some(actor) && t.status.leased())
-                    .count() as u64;
+                let active = self.leased_count_for(actor);
                 let limit = self.policy.max_active_claims_per_user;
                 ensure!(
                     active < limit,
@@ -512,7 +559,14 @@ impl State {
                     );
                 }
                 task.submission = json!({"at": time(now)});
-                for key in ["pr", "head_sha", "author", "patch_id", "violations"] {
+                for key in [
+                    "pr",
+                    "head_sha",
+                    "author",
+                    "patch_id",
+                    "violations",
+                    "files",
+                ] {
                     if let Some(value) = sub.get(key) {
                         task.submission[key] = value.clone();
                     }
@@ -542,7 +596,8 @@ impl State {
                 let prefix = if kind == "vote" {
                     ensure!(status.review(), "task is {status}, nothing to validate");
                     ensure!(
-                        task.submission["author"] != actor && claimant != Some(actor),
+                        !text(&task.submission["author"]).eq_ignore_ascii_case(actor)
+                            && !claimant.is_some_and(|c| c.eq_ignore_ascii_case(actor)),
                         "authors cannot validate their own contribution"
                     );
                     let verdict = text(&ev["verdict"]);
@@ -588,7 +643,7 @@ impl State {
                 ensure!(
                     !task.submission.is_null()
                         && task.submission["pr"] == ev["pr"]
-                        && (kind == "merged" || status.review()),
+                        && (kind == "merged" || status.review() || status == ChangesRequested),
                     "pull request is not the current submission"
                 );
                 match kind {
@@ -611,18 +666,34 @@ impl State {
                         }
                     }
                     "pr_closed" => {
-                        task.lease_expires = Some(self.lease(task, now)?);
-                        task.status = InProgress;
-                        task.submission = Value::Null;
-                        task.votes.clear();
-                        task.approval = Value::Null;
-                        "pull request closed without merge; task returned to its claimant".into()
+                        let other_leased = claimant.map(|c| self.leased_count_for(c)).unwrap_or(0);
+                        if other_leased >= self.policy.max_active_claims_per_user {
+                            task.end_attempt(now, "pr_closed_at_lease_limit");
+                            task.status = Available;
+                            task.claimant = None;
+                            task.lease_expires = None;
+                            task.submission = Value::Null;
+                            task.votes.clear();
+                            task.approval = Value::Null;
+                            "pull request closed without merge; claimant already holds an active lease so task is available again".into()
+                        } else {
+                            task.lease_expires = Some(self.lease(task, now)?);
+                            task.status = InProgress;
+                            task.submission = Value::Null;
+                            task.votes.clear();
+                            task.approval = Value::Null;
+                            "pull request closed without merge; task returned to its claimant"
+                                .into()
+                        }
                     }
                     _ => {
                         task.submission["head_sha"] = ev["head_sha"].clone();
                         task.submission["patch_id"] = ev["patch_id"].clone();
                         task.submission["violations"] =
                             ev.get("violations").cloned().unwrap_or_else(|| json!([]));
+                        if let Some(files) = ev.get("files") {
+                            task.submission["files"] = files.clone();
+                        }
                         task.votes.clear();
                         task.approval = Value::Null;
                         task.status = Submitted;

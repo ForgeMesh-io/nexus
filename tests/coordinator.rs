@@ -6,7 +6,10 @@ use std::{
     collections::BTreeSet,
     path::Path,
     process::Command,
-    sync::{Barrier, Mutex},
+    sync::{
+        Barrier, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -250,4 +253,187 @@ fn replay_matches_v1_state_and_decisions() {
     .unwrap();
     assert_eq!(state.snapshot(), fixture["state"]);
     assert_eq!(json!(state.decisions), fixture["decisions"]);
+}
+
+#[test]
+fn single_lease_invariant_across_claim_pr_closed_vote_fail_and_legacy_journals() {
+    let default_limit = forgemesh::core::fold(
+        &[
+            json!({"id": "d1", "time": "2026-01-01T00:00:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"]}}),
+            json!({"id": "d2", "time": "2026-01-01T00:01:00Z", "kind": "task", "actor": "@system", "task": task(1)}),
+            json!({"id": "d3", "time": "2026-01-01T00:02:00Z", "kind": "task", "actor": "@system", "task": task(2)}),
+            json!({"id": "d4", "time": "2026-01-01T00:03:00Z", "kind": "claim", "actor": "alice", "task": "TS-0001"}),
+            json!({"id": "d5", "time": "2026-01-01T00:04:00Z", "kind": "claim", "actor": "alice", "task": "TS-0002"}),
+        ],
+        None,
+    )
+    .unwrap();
+    let default_claims: Vec<_> = default_limit
+        .decisions
+        .iter()
+        .filter(|d| d["kind"] == "claim")
+        .collect();
+    assert_eq!(default_claims[0]["accepted"], true);
+    assert_eq!(default_claims[1]["accepted"], false);
+
+    let sha = "a".repeat(40);
+    // An older serial journal can hold two submissions without holding two leases.
+    let serial = forgemesh::core::fold(
+        &[
+            json!({"id": "s1", "time": "2026-01-01T00:00:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"]}}),
+            json!({"id": "s2", "time": "2026-01-01T00:01:00Z", "kind": "task", "actor": "@system", "task": task(1)}),
+            json!({"id": "s3", "time": "2026-01-01T00:02:00Z", "kind": "task", "actor": "@system", "task": task(2)}),
+            json!({"id": "s4", "time": "2026-01-01T00:03:00Z", "kind": "claim", "actor": "alice", "task": "TS-0001"}),
+            json!({"id": "s5", "time": "2026-01-01T00:04:00Z", "kind": "submit", "actor": "alice", "task": "TS-0001", "submission": {"pr": 1, "head_sha": sha, "author": "alice"}}),
+            json!({"id": "s6", "time": "2026-01-01T00:05:00Z", "kind": "claim", "actor": "alice", "task": "TS-0002"}),
+            json!({"id": "s7", "time": "2026-01-01T00:06:00Z", "kind": "submit", "actor": "alice", "task": "TS-0002", "submission": {"pr": 2, "head_sha": "b".repeat(40), "author": "alice"}}),
+        ],
+        Some("2026-01-01T00:10:00Z".parse().unwrap()),
+    )
+    .unwrap();
+    assert!(serial.decisions.iter().all(|d| d["accepted"] == true));
+    for task in serial.snapshot()["tasks"].as_object().unwrap().values() {
+        assert_eq!(task["status"], "SUBMITTED");
+        assert!(task["lease_expires"].is_null());
+    }
+
+    // 2. Even if an actor already held B from an earlier `limit: 2` window and policy is tightened to `1`,
+    // `pr_closed A` must return A cleanly to AVAILABLE rather than reactivating a second simultaneous lease.
+    let state_pr_closed = forgemesh::core::fold(
+        &[
+            json!({"id": "e1", "time": "2026-01-01T00:00:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 2}}),
+            json!({"id": "e2", "time": "2026-01-01T00:01:00Z", "kind": "task", "actor": "@system", "task": task(1)}),
+            json!({"id": "e3", "time": "2026-01-01T00:02:00Z", "kind": "task", "actor": "@system", "task": task(2)}),
+            json!({"id": "e4", "time": "2026-01-01T00:03:00Z", "kind": "claim", "actor": "alice", "task": "TS-0001"}),
+            json!({"id": "e5", "time": "2026-01-01T00:04:00Z", "kind": "submit", "actor": "alice", "task": "TS-0001", "submission": {"pr": 1, "head_sha": sha, "author": "alice"}}),
+            json!({"id": "e6", "time": "2026-01-01T00:05:00Z", "kind": "claim", "actor": "alice", "task": "TS-0002"}),
+            json!({"id": "e6b", "time": "2026-01-01T00:05:30Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 1}}),
+            json!({"id": "e7", "time": "2026-01-01T00:06:00Z", "kind": "pr_closed", "actor": "@system", "task": "TS-0001", "pr": 1}),
+        ],
+        Some("2026-01-01T00:10:00Z".parse().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(
+        state_pr_closed.snapshot()["tasks"]["TS-0001"]["status"],
+        "AVAILABLE"
+    );
+    assert_eq!(
+        state_pr_closed.snapshot()["tasks"]["TS-0002"]["status"],
+        "CLAIMED"
+    );
+
+    // 3. Same legacy transition with a failing vote while holding B must also not reactivate A into CHANGES_REQUESTED.
+    let state_vote_fail = forgemesh::core::fold(
+        &[
+            json!({"id": "e1", "time": "2026-01-01T00:00:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 2}}),
+            json!({"id": "e2", "time": "2026-01-01T00:01:00Z", "kind": "task", "actor": "@system", "task": task(1)}),
+            json!({"id": "e3", "time": "2026-01-01T00:02:00Z", "kind": "task", "actor": "@system", "task": task(2)}),
+            json!({"id": "e4", "time": "2026-01-01T00:03:00Z", "kind": "claim", "actor": "alice", "task": "TS-0001"}),
+            json!({"id": "e5", "time": "2026-01-01T00:04:00Z", "kind": "submit", "actor": "alice", "task": "TS-0001", "submission": {"pr": 1, "head_sha": sha, "author": "alice"}}),
+            json!({"id": "e6", "time": "2026-01-01T00:05:00Z", "kind": "claim", "actor": "Alice", "task": "TS-0002"}),
+            json!({"id": "e6b", "time": "2026-01-01T00:05:30Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 1}}),
+            json!({"id": "e7", "time": "2026-01-01T00:06:00Z", "kind": "vote", "actor": "bob", "task": "TS-0001", "verdict": "fail", "sha": sha, "evidence": "https://example.org/ev"}),
+        ],
+        Some("2026-01-01T00:10:00Z".parse().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(
+        state_vote_fail.snapshot()["tasks"]["TS-0001"]["status"],
+        "AVAILABLE"
+    );
+    assert_eq!(
+        state_vote_fail.snapshot()["tasks"]["TS-0002"]["status"],
+        "CLAIMED"
+    );
+
+    // 3. Legacy journal with prior `limit: 2` claims keeps earlier decisions intact when tightened to 1,
+    // while blocking any third simultaneous claim.
+    let legacy = forgemesh::core::fold(
+        &[
+            json!({"id": "e1", "time": "2026-01-01T00:00:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 2}}),
+            json!({"id": "e2", "time": "2026-01-01T00:01:00Z", "kind": "task", "actor": "@system", "task": task(1)}),
+            json!({"id": "e3", "time": "2026-01-01T00:02:00Z", "kind": "task", "actor": "@system", "task": task(2)}),
+            json!({"id": "e4", "time": "2026-01-01T00:03:00Z", "kind": "task", "actor": "@system", "task": task(3)}),
+            json!({"id": "e5", "time": "2026-01-01T00:04:00Z", "kind": "claim", "actor": "alice", "task": "TS-0001"}),
+            json!({"id": "e6", "time": "2026-01-01T00:05:00Z", "kind": "claim", "actor": "alice", "task": "TS-0002"}),
+            json!({"id": "e7", "time": "2026-01-01T00:06:00Z", "kind": "policy", "actor": "@system", "policy": {"swarm": "test", "maintainers": ["boss"], "max_active_claims_per_user": 1}}),
+            json!({"id": "e8", "time": "2026-01-01T00:07:00Z", "kind": "claim", "actor": "alice", "task": "TS-0003"}),
+        ],
+        Some("2026-01-01T00:10:00Z".parse().unwrap()),
+    )
+    .unwrap();
+    let claim_decisions: Vec<_> = legacy
+        .decisions
+        .iter()
+        .filter(|d| d["kind"] == "claim")
+        .collect();
+    assert_eq!(claim_decisions.len(), 3);
+    assert_eq!(claim_decisions[0]["accepted"], true);
+    assert_eq!(claim_decisions[1]["accepted"], true);
+    assert_eq!(claim_decisions[2]["accepted"], false);
+}
+
+#[test]
+fn coordinator_recovers_ambiguous_reply_without_trusting_user_markers() {
+    struct AmbiguousReply {
+        sent: Mutex<Vec<String>>,
+        fail_after_delivery: AtomicBool,
+    }
+
+    impl Inbox for AmbiguousReply {
+        fn comments_since(&self, _: Option<&str>) -> Result<Vec<Value>> {
+            let mut comments = vec![
+                comment(1, "alice", "/fm claim TS-0001"),
+                comment(2, "someone", "<!-- fm:c:1:0 -->"),
+            ];
+            for body in self.sent.lock().unwrap().iter() {
+                let mut reply = comment(3, "github-actions[bot]", body);
+                reply["user"]["type"] = json!("Bot");
+                comments.push(reply);
+            }
+            Ok(comments)
+        }
+
+        fn reply(&self, _: u64, body: &str) -> Result<()> {
+            self.sent.lock().unwrap().push(body.to_owned());
+            if self.fail_after_delivery.swap(false, Ordering::SeqCst) {
+                anyhow::bail!("response lost after delivery");
+            }
+            Ok(())
+        }
+
+        fn pull(&self, _: u64) -> Result<Option<Value>> {
+            unreachable!()
+        }
+        fn files(&self, _: u64) -> Result<Vec<String>> {
+            unreachable!()
+        }
+        fn diff(&self, _: u64) -> Result<String> {
+            unreachable!()
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    git(dir, &["init", "--quiet", "--bare", "remote.git"]);
+    let work = clone(dir, "worker");
+    let inbox = AmbiguousReply {
+        sent: Mutex::default(),
+        fail_after_delivery: AtomicBool::new(true),
+    };
+    let policy = json!({"swarm": "test"});
+    let tasks = [task(1)];
+    let first = run(&inbox, &work, &policy, &tasks, false, now()).unwrap_err();
+    assert!(first.to_string().contains("response lost after delivery"));
+    let restarted = clone(dir, "restarted");
+    run(&inbox, &restarted, &policy, &tasks, false, now()).unwrap();
+    let replies = inbox.sent.lock().unwrap();
+    assert_eq!(replies.len(), 1);
+    assert!(replies[0].contains("✅ `claim` TS-0001"));
+    let decisions = lines(&git(
+        &dir.join("remote.git"),
+        &["show", "forgemesh-state:decisions.jsonl"],
+    ));
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["accepted"], true);
 }

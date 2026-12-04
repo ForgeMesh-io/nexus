@@ -8,3 +8,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 /target/
+.forgemesh/session.json
+.forgemesh/session.json.lock
+.forgemesh/tasks/.admission-pending*

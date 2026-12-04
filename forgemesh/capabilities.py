@@ -16,7 +16,41 @@ def _run(*cmd: str) -> str:
         return ""
 
 
+def parse_windows_cim_json(raw: str) -> tuple[int, list[dict[str, str | None]]]:
+    import json
+    try:
+        data = json.loads(raw.strip())
+    except Exception:
+        return 0, []
+    if not isinstance(data, dict):
+        return 0, []
+    total = data.get("TotalPhysicalMemory")
+    mem_gb = int(total // (1024 ** 3)) if isinstance(total, (int, float)) and total > 0 else 0
+    raw_gpus = data.get("Gpus")
+    if isinstance(raw_gpus, dict):
+        raw_gpus = [raw_gpus]
+    gpus = []
+    if isinstance(raw_gpus, list):
+        for item in raw_gpus:
+            if not isinstance(item, dict):
+                continue
+            name = (item.get("Name") or "").strip()
+            if not name:
+                continue
+            driver = (item.get("DriverVersion") or "").strip() or None
+            gpus.append({"name": name, "driver": driver})
+    return mem_gb, gpus
+
+
 def _mem_gb() -> int:
+    if platform.system().lower() == "windows" and shutil.which("powershell"):
+        out = _run(
+            "powershell", "-NoProfile", "-NonInteractive", "-Command",
+            "$cs = Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory; @{TotalPhysicalMemory=$cs.TotalPhysicalMemory; Gpus=@()} | ConvertTo-Json -Compress",
+        )
+        mem, _ = parse_windows_cim_json(out)
+        if mem > 0:
+            return mem
     try:
         return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30)
     except (ValueError, OSError, AttributeError):
@@ -35,6 +69,12 @@ def detect() -> dict:
             continue
         gpus.append({"name": name.strip(), "driver": driver})
         tags.add("gpu:vulkan")
+    if not gpus and platform.system().lower() == "windows" and shutil.which("powershell"):
+        out = _run(
+            "powershell", "-NoProfile", "-NonInteractive", "-Command",
+            "@{TotalPhysicalMemory=0; Gpus=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)} | ConvertTo-Json -Compress",
+        )
+        _, gpus = parse_windows_cim_json(out)
     if not gpus and shutil.which("lspci"):
         for line in _run("lspci").splitlines():
             if re.search(r"VGA|3D controller|Display controller", line):

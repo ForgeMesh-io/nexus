@@ -25,7 +25,7 @@ const TIME: &str = "2026-01-01T00:00:00Z";
 fn task(id: &str, requirements: &[&str]) -> Value {
     json!({"id": id, "swarm": "test", "title": "Example task", "objective": "Test a real behavior",
         "type": "research", "priority": 1, "risk": "low", "acceptance": ["Provide evidence"],
-        "hardware": requirements})
+        "execution": "none", "hardware": requirements})
 }
 
 fn journal(dir: &Path, tasks: &[Value], requests: &[Value]) -> String {
@@ -128,6 +128,20 @@ fn onboarding_never_requires_a_private_resource_to_join() {
     fallback["execution"] = json!("none");
     fs::write(config.join("tasks/TS-0002.json"), fallback.to_string()).unwrap();
     assert!(run(&["check-config", root]).status.success());
+
+    let legacy = json!({"version":1,"resources":[
+        {"id":"private-file","question":"Do you have your own test sample available locally?"},
+        {"id":"Legacy_Device","question":"Is the device available"}
+    ]});
+    fs::write(config.join("resources.json"), legacy.to_string()).unwrap();
+    assert_eq!(
+        output(&["resources", root]),
+        json!({
+            "private-file":"Do you have your own test sample available locally?",
+            "Legacy_Device":"Is the device available"
+        })
+    );
+    assert!(run(&["check-config", root]).status.success());
 }
 
 #[test]
@@ -144,6 +158,7 @@ fn replay_preserves_expiry_and_commit_bound_independent_validation() {
             json!({"kind": "pr_updated", "actor": "@system", "task": "TS-0001", "pr": 1, "head_sha": SHA2}),
             json!({"kind": "vote", "actor": "bob", "task": "TS-0001", "verdict": "pass", "sha": "aaaaaaa", "evidence": "https://example.org/log"}),
             json!({"kind": "vote", "actor": "alice", "task": "TS-0001", "verdict": "pass", "sha": "bbbbbbb", "evidence": "https://example.org/log"}),
+            json!({"kind": "vote", "actor": "Alice", "task": "TS-0001", "verdict": "pass", "sha": "bbbbbbb", "evidence": "https://example.org/log"}),
         ],
     );
     let state = output(&["status", "--journal", &file]);
@@ -155,4 +170,95 @@ fn replay_preserves_expiry_and_commit_bound_independent_validation() {
         state["tasks"]["TS-0002"]["attempts"][0]["to"],
         "2026-01-02T00:00:00Z"
     );
+
+    let missing = output(&["status", "--journal", &file, "--task", "TS-9999"]);
+    assert_eq!(missing["error"], "unknown task");
+
+    for bad_repo in ["only-owner", "../escape", "o/r/extra"] {
+        let invalid = run(&["status", "--repo", bad_repo]);
+        assert!(!invalid.status.success());
+    }
+}
+
+#[test]
+fn execution_filtering_excludes_container_without_docker_and_emits_none_review_instructions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let journal_path = tmp.path().join("journal.jsonl");
+    let lines = [
+        json!({"id": "e1", "time": TIME, "kind": "policy", "actor": "@system", "policy": {"swarm": "test"}}),
+        json!({"id": "e2", "time": TIME, "kind": "task", "actor": "@system", "task": {
+            "id": "TS-CONT", "swarm": "test", "title": "Container validation", "objective": "Run checks in container",
+            "type": "implementation", "priority": 5, "risk": "high", "acceptance": ["cargo test"], "execution": "container"
+        }}),
+        json!({"id": "e3", "time": TIME, "kind": "task", "actor": "@system", "task": {
+            "id": "TS-NONE", "swarm": "test", "title": "Docs validation", "objective": "Review docs read-only",
+            "type": "documentation", "priority": 1, "risk": "low", "acceptance": ["Check README"], "execution": "none"
+        }}),
+        json!({"id": "e4", "time": TIME, "kind": "task", "actor": "@system", "task": {
+            "id": "TS-CLAIM-DEF", "swarm": "test", "title": "Default execution claim", "objective": "Defaults to container",
+            "type": "implementation", "priority": 5, "risk": "low", "acceptance": ["Pass tests"]
+        }}),
+        json!({"id": "e5", "time": TIME, "kind": "task", "actor": "@system", "task": {
+            "id": "TS-CLAIM-NONE", "swarm": "test", "title": "Read-only claim", "objective": "No execution needed",
+            "type": "research", "priority": 1, "risk": "low", "acceptance": ["Cite sources"], "execution": "none"
+        }}),
+        json!({"id": "e6", "time": TIME, "kind": "claim", "actor": "alice", "task": "TS-CONT"}),
+        json!({"id": "e7", "time": TIME, "kind": "submit", "actor": "alice", "task": "TS-CONT", "submission": {"pr": 1, "head_sha": SHA, "author": "alice"}}),
+        json!({"id": "e8", "time": TIME, "kind": "claim", "actor": "carol", "task": "TS-NONE"}),
+        json!({"id": "e9", "time": TIME, "kind": "submit", "actor": "carol", "task": "TS-NONE", "submission": {"pr": 2, "head_sha": SHA2, "author": "carol"}}),
+    ];
+    let body = lines
+        .iter()
+        .map(|v| serde_json::to_string(v).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(&journal_path, body).unwrap();
+    let j = journal_path.to_str().unwrap();
+
+    // Without Docker capability, `container` validation AND `container` claims are excluded,
+    // and `execution: none` reviews get explicit read-only instructions (no `attest`).
+    let no_docker = output(&[
+        "next",
+        "--journal",
+        j,
+        "--actor",
+        "bob",
+        "--capability",
+        "linux",
+    ]);
+    assert_eq!(no_docker["validate"], json!(["TS-NONE"]));
+    assert_eq!(no_docker["claim"], json!(["TS-CLAIM-NONE"]));
+    assert_eq!(no_docker["tasks"]["TS-NONE"]["execution"], "none");
+    let instr = no_docker["tasks"]["TS-NONE"]["review_instructions"]
+        .as_str()
+        .unwrap();
+    assert!(instr.contains("Do not run `forgemesh attest`"));
+    assert!(instr.contains("/fm vote"));
+
+    // With Docker capability, higher-priority container tasks reappear.
+    let with_docker = output(&[
+        "next",
+        "--journal",
+        j,
+        "--actor",
+        "bob",
+        "--capability",
+        "tool:docker",
+    ]);
+    assert_eq!(with_docker["validate"], json!(["TS-NONE", "TS-CONT"]));
+    assert_eq!(
+        with_docker["claim"],
+        json!(["TS-CLAIM-NONE", "TS-CLAIM-DEF"])
+    );
+
+    // Missing journal fails closed with non-zero exit code.
+    let missing_journal = run(&[
+        "next",
+        "--journal",
+        "/nonexistent/forgemesh/journal.jsonl",
+        "--actor",
+        "bob",
+    ]);
+    assert!(!missing_journal.status.success());
 }
