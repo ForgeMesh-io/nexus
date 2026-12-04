@@ -10,12 +10,12 @@ gh attestation verify "$ARCHIVE" --repo ForgeMesh-io/nexus \
   --source-digest "$NEXUS_SHA" --deny-self-hosted-runners
 ```
 
-Maintainers can build this artifact through `native client artifact` on the canonical repository's `main` branch after setting up the protected `release` environment and its required reviewers. The workflow runs CI before attestation and stores the archive and checksum as run artifacts. Publishing a GitHub Release and updating the registry are separate approvals.
+Maintainers can build and publish this artifact through `native client artifact` on `v*` tags or via `workflow_dispatch` on the canonical repository's `main` branch after setting up the protected `release` environment. The workflow runs CI before attestation, stores the archive and checksum as run artifacts, and attaches them to the GitHub Release for `v*` tags. Updating the registry requires the production TUF ceremony.
 
-The preview was tested on Ubuntu 24.04 (glibc 2.39) with the distribution's `ca-certificates` package. Minimal container images may omit it: install the system CA bundle before verification. With both archive files in the current directory:
+The binary was tested on Ubuntu 24.04 (glibc 2.39) with the distribution's `ca-certificates` package. Minimal container images may omit it: install the system CA bundle before verification. With both archive files in the current directory:
 
 ```sh
-package=forgemesh-0.1.0-x86_64-unknown-linux-gnu
+package=forgemesh-1.0.0-x86_64-unknown-linux-gnu
 sha256sum --check "$package.tar.gz.sha256" &&
 tar -xzf "$package.tar.gz" &&
 mkdir -p "$HOME/.local/bin" &&
