@@ -27,8 +27,8 @@ jobs:
       contents: write
       issues: write
       pull-requests: read
-    uses: ForgeMesh-io/nexus/.github/workflows/coordinator.yml@583642ca1fd7523608684e20738a20499f5d259f
+    uses: ForgeMesh-io/nexus/.github/workflows/coordinator.yml@60bf0dc11e14dcc445a6b14346aeb592b127a6ef
     with:
-      nexus-ref: 583642ca1fd7523608684e20738a20499f5d259f
-      # Pin to a reviewed commit declaring `rust-coordinator` before enabling `rust-coordinator: true`.
+      nexus-ref: 60bf0dc11e14dcc445a6b14346aeb592b127a6ef
+      rust-coordinator: true
       full-scan: ${{ github.event_name == 'schedule' || inputs.full-scan == true }}
