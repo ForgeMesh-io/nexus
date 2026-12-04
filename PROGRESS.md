@@ -1,20 +1,21 @@
 # Progress
 
-Updated: 2026-12-01. Only facts that were checked locally are listed.
+Updated: 2026-12-04. Only facts that were checked locally are listed.
 
 ## Done
 
 | Item | Evidence |
 |---|---|
-| Core state machine & P0/P1 coordination hardening (default `max_active_claims_per_user = 1` across `core`, `scaffold`, `policy.schema.json`; case-insensitive single-lease invariant enforced across `claim`, `pr_closed`, `vote fail`, and legacy `limit: 2 -> 1` transitions; fail-closed HTTP 401/403/404 journal fetch; execution-mode filtering & explicit `execution: "none"` read-only review instructions; coordinator `<!-- fm:... -->` duplicate reply guard) | `cargo fmt --all --check`, `cargo clippy --offline --locked --profile fast --all-targets -- -D warnings`, `cargo test --offline --locked --profile fast` (`tests/coordinator.rs`, `tests/read_only.rs`, unit `journal_fetch_tests`) |
-| Bounded native session (D7/D8) | Signed repository binding, local resource declarations, optional action and wall-clock limits, and reserve/dispatch/settle. Loopback HTTP verifies durable reservation before POST, actor mismatch and restart after a dropped response; a bare Git rehearsal verifies concurrent reservation, deduplication and exact PR-head refusal (`tests/session_walkthrough.rs`, binary unit tests). |
-| Private bounded intake pilot (`pilot`, `pilot_patch`, `pilot_github`, `pilot_http`, `pilot_mcp`, `pilot_cli`) | SQLite `0600` ledger with `(project_id, actor_id, request_id)` idempotency, clock-regression guard, atomic `VACUUM INTO` backup inside private `0700` staging dir with `0600` + `integrity_check`/`foreign_key_check` BEFORE replace, symlink rejection, and stopped-mode `restore` (`tests/pilot.rs`, 5 passed) |
-| Revision-bound collective memory (`evidence`) & issue planning (`plan`) | Whole-observation digest binding, commit/blob checks, GitHub issue snapshot and repository binding, batch pre-validation across policy/schema/DAG/base/pause/capacity, and bounded drift suggestions (`tests/evidence_planner.rs`, `tests/github_http.rs`). |
-| Projections & coordination helpers (`dashboard`, `overlap`, `export-cases`, lease reminders) | Schema-validated dashboard, active-submission overlaps and lease reminders. Case exports require approval of the preview digest and a review of the exported head (`tests/coordinator_features.rs`). |
-| Workflow security hardening (`NX-0004`) & 200-agent load benchmark (`NX-0005`) | Audit report at `docs/audits/NX-0004-workflow-audit.md`; `GIT_CONFIG_COUNT` transient auth, 40-agent CI tests (`tests/coordinator.rs`), and 200-agent bare-Git load simulation (`examples/bench_200_agents.rs`) |
-| Committed-tree attestation boundary (`src/sandbox.rs`) & TUF verifying client (`src/verify.rs`) | Exports committed `HEAD` via `git archive`, bounds stdout/stderr streaming in memory, rejects submodules/Docker socket mounts, HTTPS/loopback check, persistent version-floor rollback protection (`tests/sandbox.rs`, `tests/verify.rs`) |
-| Disposable repository CLI walkthrough & static portal (`registry/site/`) | `tests/session_walkthrough.rs::disposable_repo_end_to_end_walkthrough_via_cli` (TUF `verify`, `init`, `check-config`, coordinator, `next` without Docker, `session`, ambiguous command, unregistered fork rejection, double-claim block, PR close & clean release); `registry/site/` JS & Python suites |
-| Swarm configurations | NEXUS, VIE, and ORBIS checked with `forgemesh check-config` |
+| Core state machine & P0/P1/origin-main coordination parity (`max_active_claims_per_user = 1`, case-insensitive single-lease invariant, fail-closed HTTP 401/403/404 journal fetch, `validation_needs`, `validation_queue`, `validation_targets`, `--no-execution`, `paused`/`resume` contract, duplicate reply guard) | `cargo fmt --all -- --check`, `cargo clippy --offline --locked --profile fast --all-targets -- -D warnings`, `cargo test --offline --locked --profile fast -- --skip pilot_patch_checks_scope_and_isolation_in_bubblewrap` (68 passed), `FORGEMESH_REQUIRE_RUST_PARITY=1 pytest -q` (105 passed) |
+| Release `1.0.0` Linux packaging & workflow triggers | `sh scripts/package-linux.sh` built `forgemesh-1.0.0-x86_64-unknown-linux-gnu.tar.gz` (`forgemesh 1.0.0`, SHA-256 verified); `.github/workflows/client-artifact.yml` publishes attested release assets on `v*` tags |
+| Bounded native session (D7/D8) | Signed repository binding, local resource declarations, optional action and wall-clock limits, and reserve/dispatch/settle (`tests/session_walkthrough.rs`, 7 passed). |
+| Private bounded intake pilot (`pilot`, `pilot_patch`, `pilot_github`, `pilot_http`, `pilot_mcp`, `pilot_cli`) | SQLite `0600` ledger with idempotency, clock-regression guard, atomic `VACUUM INTO` backup + restore (`tests/pilot.rs`, 4 passed; `pilot_patch_checks_scope_and_isolation_in_bubblewrap` skipped in nested container sandbox) |
+| Revision-bound collective memory (`evidence`) & issue planning (`plan`) | Whole-observation digest binding, commit/blob checks, GitHub issue snapshot and repository binding, batch pre-validation, drift suggestions (`tests/evidence_planner.rs`, 7 passed; `tests/github_http.rs`, 2 passed). |
+| Projections & coordination helpers (`dashboard`, `overlap`, `export-cases`, lease reminders) | Schema-validated dashboard, active-submission overlaps, lease reminders, and case exports (`tests/coordinator_features.rs`, 3 passed). |
+| Workflow security hardening (`NX-0004`) & 200-agent load benchmark (`NX-0005`) | Audit report at `docs/audits/NX-0004-workflow-audit.md`; 40-agent CI tests (`tests/coordinator.rs`, 6 passed) and 200-agent bare-Git load simulation (`benchmarks/run_load_200.sh`: 50 accepted claims, 0 double claims in 3,676 ms). |
+| Committed-tree attestation boundary (`src/sandbox.rs`) & TUF verifying client (`src/verify.rs`) | Exports committed `HEAD` via `git archive`, bounds output, checks HTTPS/loopback and version-floor rollback + expired-timestamp rejection (`tests/sandbox.rs`, 1 passed; `tests/verify.rs`, 9 passed). |
+| Static portal (`registry/`) | `python3 -m unittest` (3 passed) and `node --test test_portal.cjs` (9 passed). |
+| Swarm configurations | NEXUS (8 tasks), VIE (12 tasks on `main`), and ORBIS (14 tasks) checked with `forgemesh 1.0.0 check-config`. |
 
 ## Remaining human / external gates (not automatable)
 
