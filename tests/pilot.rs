@@ -210,6 +210,19 @@ fn pilot_ledger_enforces_fencing_independence_idempotency_and_clock_guard() {
     assert!(!ledger.audit().unwrap().is_empty());
 }
 
+fn bwrap_available() -> bool {
+    std::process::Command::new("bwrap")
+        .args([
+            "--unshare-all",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "/usr/bin/true",
+        ])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 #[test]
 fn pilot_patch_checks_scope_and_isolation_in_bubblewrap() {
     let dir = tempfile::tempdir().unwrap();
@@ -235,7 +248,22 @@ fn pilot_patch_checks_scope_and_isolation_in_bubblewrap() {
     );
     let sha = git(&repo, &["rev-parse", "HEAD"]);
 
+    let mode_patch =
+        "diff --git a/docs/guide.md b/docs/guide.md\nold mode 100644\nnew mode 100755\n";
+    let bad = check_patch(&repo, &sha, &["docs/".to_owned()], mode_patch).unwrap();
+    assert_eq!(bad["ok"], false);
+    assert_eq!(bad["reason"], "forbidden_change");
+
     let good_patch = "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-line one\n+line two\n";
+    if !bwrap_available() && std::env::var_os("NEXUS_TEST_BWRAP").is_none() {
+        let err = check_patch(&repo, &sha, &["docs/".to_owned()], good_patch).unwrap_err();
+        assert!(matches!(
+            err.code,
+            "sandbox_unavailable" | "base_unavailable"
+        ));
+        return;
+    }
+
     let res = check_patch(&repo, &sha, &["docs/".to_owned()], good_patch).unwrap();
     assert_eq!(res["ok"], true);
     assert_eq!(res["files"], json!(["docs/guide.md"]));
@@ -244,12 +272,6 @@ fn pilot_patch_checks_scope_and_isolation_in_bubblewrap() {
     let oos = check_patch(&repo, &sha, &["docs/".to_owned()], oos_patch).unwrap();
     assert_eq!(oos["ok"], false);
     assert_eq!(oos["reason"], "out_of_scope");
-
-    let mode_patch =
-        "diff --git a/docs/guide.md b/docs/guide.md\nold mode 100644\nnew mode 100755\n";
-    let bad = check_patch(&repo, &sha, &["docs/".to_owned()], mode_patch).unwrap();
-    assert_eq!(bad["ok"], false);
-    assert_eq!(bad["reason"], "forbidden_change");
 }
 
 struct MockTransport {
