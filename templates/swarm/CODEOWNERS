@@ -1,5 +1,5 @@
 # Protected paths: changes need a review from a human maintainer.
-/.forgemesh/   @FRGMesh
-/.github/      @FRGMesh
-/CODEOWNERS    @FRGMesh
-/AGENTS.md     @FRGMesh
+/.forgemesh/   @__MAINTAINER__
+/.github/      @__MAINTAINER__
+/CODEOWNERS    @__MAINTAINER__
+/AGENTS.md     @__MAINTAINER__

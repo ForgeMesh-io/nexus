@@ -22,7 +22,7 @@ concurrency:                     # optimisation only; correctness relies on Git 
 
 jobs:
   coordinate:
-    if: github.event_name != 'issue_comment' || contains(github.event.comment.body, '/fm ')
+    if: github.event_name != 'issue_comment' || contains(github.event.comment.body, '/fm')
     permissions:
       contents: write
       issues: write
@@ -30,4 +30,6 @@ jobs:
     uses: ForgeMesh-io/nexus/.github/workflows/coordinator.yml@__NEXUS_SHA__
     with:
       nexus-ref: __NEXUS_SHA__
+      # Requires the pinned SHA to declare this input; it selects the Rust coordinator.
+      rust-coordinator: true
       full-scan: ${{ github.event_name == 'schedule' || inputs.full-scan == true }}

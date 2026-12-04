@@ -1,0 +1,39 @@
+{
+ "signatures": [
+  {
+   "keyid": "e03d55bb6b48e065175db9af67531a144bf2069116a96b92ee78fd2c03a7ae43",
+   "sig": "ec6daaeda7a4326f9c275154ff533ed9e6d0756f52ddc6ec5766c07d3943b404345774ebe87c368297aca141b7d712d77fac152109905b3ca686f5503efff50f"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "delegations": {
+   "keys": {
+    "efeb006c1255391bb21bed5a555a988227a66e52f28beb5b1e057189770fa262": {
+     "keytype": "ed25519",
+     "keyval": {
+      "public": "2e6d4ebb44ae8a6465c6f52aa8374f79e2177d2df13c4300dd96a02fb93b11a4"
+     },
+     "scheme": "ed25519"
+    }
+   },
+   "roles": [
+    {
+     "keyids": [
+      "efeb006c1255391bb21bed5a555a988227a66e52f28beb5b1e057189770fa262"
+     ],
+     "name": "rehearsal",
+     "paths": [
+      "swarms/rehearsal/*"
+     ],
+     "terminating": true,
+     "threshold": 1
+    }
+   ]
+  },
+  "expires": "2126-11-10T21:27:38Z",
+  "spec_version": "1.0.31",
+  "targets": {},
+  "version": 2
+ }
+}

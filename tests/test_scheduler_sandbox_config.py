@@ -90,8 +90,13 @@ def test_recommend_does_not_offer_claims_the_policy_would_reject(paused):
                ev("policy", actor=SYSTEM, policy={**events[0]["policy"], "paused": paused})]
     state = fold(events)
     rec = scheduler.recommend(state, "alice", set())
-    assert rec["claim"] == [] and rec["validate"] == ["NX-0003"] and rec["mode"] == "validate"
-    assert scheduler.recommend(state, "carol", set())["claim"] == ([] if paused else ["NX-0002"])
+    if paused:
+        assert rec["mode"] == "paused" and rec["claim"] == [] and rec["validate"] == []
+    else:
+        assert rec["mode"] == "resume" and rec["resume"] == ["NX-0001"] and rec["claim"] == [] and rec["validate"] == []
+    carol = scheduler.recommend(state, "carol", set())
+    assert carol["claim"] == ([] if paused else ["NX-0002"])
+    assert carol["validate"] == ([] if paused else ["NX-0003"])
 
 
 def test_next_without_execution_filters_claims_and_validation_without_probing(tmp_path, capsys, monkeypatch):
@@ -200,3 +205,29 @@ def test_config_events_only_on_change():
     first = config.config_events(p, t, [], "2026-01-01T00:00:00Z")
     assert len(first) == 2
     assert config.config_events(p, t, first, "2026-01-01T00:00:00Z") == []
+
+
+def test_windows_cim_parser_and_resource_validation(tmp_path):
+    from forgemesh.capabilities import parse_windows_cim_json
+
+    mem, gpus = parse_windows_cim_json(
+        '{"TotalPhysicalMemory": 34359738368, "Gpus": {"Name": "AMD Radeon RX 580", "DriverVersion": "31.0"}}'
+    )
+    assert mem == 32
+    assert gpus == [{"name": "AMD Radeon RX 580", "driver": "31.0"}]
+
+    _write_cfg(tmp_path, [task(hardware=["resource:local-bin"])])
+    (tmp_path / ".forgemesh" / "resources.json").write_text(json.dumps({
+        "version": 1,
+        "resources": [{"id": "local-bin", "question": "Do you have local-bin?"}],
+    }))
+    with pytest.raises(ValueError, match="independent task"):
+        config.load(tmp_path)
+
+    fallback = task("NX-0002", execution="none")
+    (tmp_path / ".forgemesh" / "tasks" / "NX-0002.json").write_text(json.dumps(fallback))
+    (tmp_path / ".forgemesh" / "resources.json").write_text(json.dumps({
+        "local-bin": "Do you have local-bin?",
+    }))
+    _, tasks = config.load(tmp_path)
+    assert tasks[-1] == fallback

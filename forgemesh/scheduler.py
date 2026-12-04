@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from .core import CLAIMABLE, IN_REVIEW, SUBMITTED, VALIDATING, State, Task
+from .core import CLAIMABLE, IN_REVIEW, LEASED, SUBMITTED, VALIDATING, State, Task
 
 REVIEW_TYPES = {"reviewer", "validator", "challenger", "integrator", "benchmarker", "security"}
 
@@ -23,6 +23,8 @@ def dev_share(state: State) -> float:
 
 def mode_for(state: State, actor: str, salt: str) -> str:
     """Stable per-participant split: the same actor gets the same answer for the same salt (e.g. the day)."""
+    if state.policy.get("paused"):
+        return "paused"
     if state.validation_queue() == 0:
         return "develop"
     bucket = int(hashlib.sha256(f"{actor}|{salt}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
@@ -39,11 +41,27 @@ def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", 
                 and (not no_execution or (t.definition.get("execution") == "none"
                                           and not t.definition.get("validation", {}).get("commands")))]
     mode = mode_for(state, actor, salt)
+    if mode == "paused":
+        return {"mode": mode, "validation_queue": state.validation_queue(),
+                "in_review": sum(1 for t in state.tasks.values() if t.status in IN_REVIEW),
+                "validate": [], "claim": [], "paused": True, "tasks": {}}
+    held = {
+        tid: {**t.definition, "status": t.status}
+        for tid, t in state.tasks.items()
+        if t.status in LEASED and (t.claimant or "").lower() == actor.lower()
+    }
+    if held:
+        return {"mode": "resume", "resume": sorted(held), "tasks": held,
+                "validate": [], "claim": [], "paused": False,
+                "validation_queue": state.validation_queue(),
+                "in_review": sum(1 for t in state.tasks.values() if t.status in IN_REVIEW)}
     validate = []
     targets = {}
+    actor_l = actor.lower()
     for t in eligible:
-        if t.status in {SUBMITTED, VALIDATING} and t.submission and actor not in (t.claimant, t.submission["author"]) \
-                and actor not in t.votes:
+        if t.status in {SUBMITTED, VALIDATING} and t.submission \
+                and actor_l not in {(t.claimant or "").lower(), (t.submission["author"] or "").lower()} \
+                and not any(v.lower() == actor_l for v in t.votes):
             needs = state.validation_needs(t)
             if needs["independent_passes"] or (needs["trusted_pass"] and state.is_trusted_validator(actor)):
                 sub = t.submission
@@ -63,12 +81,10 @@ def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", 
         rare_hw = -len(d.get("hardware", []))  # prefer tasks that need what this participant has
         develop.append((review_bonus, d["priority"], -_blocks_count(state, t), rare_hw, t.id))
     develop.sort()
-    if validate and not develop:
-        mode = "validate"
-    elif develop and not validate:
-        mode = "develop"
+    # Match Rust: do not recommend validate mode when validate list is empty.
+    effective_mode = "validate" if (validate and (mode == "validate" or not develop)) else "develop"
     return {
-        "mode": mode,
+        "mode": effective_mode,
         "validation_queue": state.validation_queue(),
         "in_review": sum(1 for t in state.tasks.values() if t.status in IN_REVIEW),
         "validate": validation_ids,

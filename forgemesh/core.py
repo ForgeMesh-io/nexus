@@ -276,7 +276,7 @@ def _submit(state, task, ev):
         raise Rejected(f"identical patch already submitted for {state.patch_index[fp]}")
     if fp:
         state.patch_index[fp] = task.id
-    task.submission = {k: sub[k] for k in ("pr", "head_sha", "author", "patch_id", "violations") if k in sub}
+    task.submission = {k: sub[k] for k in ("pr", "head_sha", "author", "patch_id", "violations", "files") if k in sub}
     task.submission["at"] = fmt_time(state.clock)
     task.votes, task.approval, task.lease_expires = {}, None, None
     task.status = SUBMITTED
@@ -311,7 +311,7 @@ def _vote(state, task, ev):
     if task.status not in {SUBMITTED, VALIDATING, READY_TO_MERGE}:
         raise Rejected(f"task is {task.status}, nothing to validate")
     actor, sub = ev["actor"], task.submission
-    if actor in (sub["author"], task.claimant):
+    if actor.lower() in {(sub["author"] or "").lower(), (task.claimant or "").lower()}:
         raise Rejected("authors cannot validate their own contribution")
     verdict, sha = ev.get("verdict"), (ev.get("sha") or "").lower()
     if verdict not in ("pass", "fail"):
@@ -356,7 +356,7 @@ def _merged(state, task, ev):
 def _pr_closed(state, task, ev):
     if ev["actor"] != SYSTEM:
         raise Rejected("close events can only come from the coordinator")
-    if task.status not in IN_REVIEW or not task.submission or task.submission["pr"] != ev.get("pr"):
+    if task.status not in (IN_REVIEW | {CHANGES_REQUESTED}) or not task.submission or task.submission["pr"] != ev.get("pr"):
         raise Rejected("pull request is not the current submission")
     task.status, task.submission, task.votes, task.approval = IN_PROGRESS, None, {}, None
     task.lease_expires = _new_lease(state, task)
@@ -366,9 +366,11 @@ def _pr_closed(state, task, ev):
 def _pr_updated(state, task, ev):
     if ev["actor"] != SYSTEM:
         raise Rejected("update events can only come from the coordinator")
-    if task.status not in IN_REVIEW or not task.submission or task.submission["pr"] != ev.get("pr"):
+    if task.status not in (IN_REVIEW | {CHANGES_REQUESTED}) or not task.submission or task.submission["pr"] != ev.get("pr"):
         raise Rejected("pull request is not the current submission")
     task.submission.update(head_sha=ev["head_sha"], patch_id=ev.get("patch_id"), violations=ev.get("violations", []))
+    if "files" in ev:
+        task.submission["files"] = ev["files"]
     task.votes, task.approval, task.status = {}, None, SUBMITTED
     return f"new commit {ev['head_sha'][:12]} pushed, previous votes no longer apply"
 
