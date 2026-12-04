@@ -1,133 +1,133 @@
 {
- "clock": "2026-12-04T22:20:05Z",
- "paused": false,
- "tasks": {
-  "NX-0001": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0001",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0002": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0002",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0003": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0003",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0004": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0004",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0005": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0005",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0006": {
-   "approval": null,
-   "attempts": [
-    {
-     "actor": "meliodasd",
-     "from": "2026-11-28T22:42:56Z",
-     "outcome": "merged",
-     "to": "2026-11-28T22:53:49Z"
+  "clock": "2026-12-04T22:44:02Z",
+  "paused": false,
+  "tasks": {
+    "NX-0001": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0001",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0002": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0002",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0003": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0003",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0004": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0004",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0005": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0005",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0006": {
+      "approval": null,
+      "attempts": [
+        {
+          "actor": "meliodasd",
+          "from": "2026-11-28T22:42:56Z",
+          "outcome": "merged",
+          "to": "2026-11-28T22:53:49Z"
+        }
+      ],
+      "block_reason": null,
+      "claimant": "meliodasd",
+      "display_status": "MERGED",
+      "id": "NX-0006",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "MERGED",
+      "submission": {
+        "at": "2026-11-28T22:46:25Z",
+        "audit": [],
+        "author": "meliodasd",
+        "head_sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
+        "patch_id": "d4b4c8593badbb2c4477dc14b00d831ac00a3ff416df1878c081ccedcc9b0aeb",
+        "pr": 11,
+        "violations": []
+      },
+      "votes": {
+        "FRGMesh": {
+          "at": "2026-11-28T22:50:34Z",
+          "evidence": "https://github.com/ForgeMesh-io/nexus/pull/11#issuecomment-7247019522",
+          "sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
+          "verdict": "pass"
+        }
+      }
+    },
+    "NX-0007": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "BLOCKED",
+      "id": "NX-0007",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
+    },
+    "NX-0008": {
+      "approval": null,
+      "attempts": [],
+      "block_reason": null,
+      "claimant": null,
+      "display_status": "AVAILABLE",
+      "id": "NX-0008",
+      "lease_expires": null,
+      "renewals": 0,
+      "status": "AVAILABLE",
+      "submission": null,
+      "votes": {}
     }
-   ],
-   "block_reason": null,
-   "claimant": "meliodasd",
-   "display_status": "MERGED",
-   "id": "NX-0006",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "MERGED",
-   "submission": {
-    "at": "2026-11-28T22:46:25Z",
-    "audit": [],
-    "author": "meliodasd",
-    "head_sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
-    "patch_id": "d4b4c8593badbb2c4477dc14b00d831ac00a3ff416df1878c081ccedcc9b0aeb",
-    "pr": 11,
-    "violations": []
-   },
-   "votes": {
-    "FRGMesh": {
-     "at": "2026-11-28T22:50:34Z",
-     "evidence": "https://github.com/ForgeMesh-io/nexus/pull/11#issuecomment-7247019522",
-     "sha": "d50d19f712d5805bb99deb20ae19d2bfdf677e9e",
-     "verdict": "pass"
-    }
-   }
   },
-  "NX-0007": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "BLOCKED",
-   "id": "NX-0007",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  },
-  "NX-0008": {
-   "approval": null,
-   "attempts": [],
-   "block_reason": null,
-   "claimant": null,
-   "display_status": "AVAILABLE",
-   "id": "NX-0008",
-   "lease_expires": null,
-   "renewals": 0,
-   "status": "AVAILABLE",
-   "submission": null,
-   "votes": {}
-  }
- },
- "version": 1
+  "version": 1
 }
