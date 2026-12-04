@@ -62,7 +62,7 @@ def test_python_and_rust_replay_match_on_status_and_next(tmp_path):
     for actor in ("alice", "bob", "carol", "dave"):
         py_next = _run_py("next", "--journal", str(journal), "--actor", actor, "--capability", "os:linux", "--capability", "tool:docker")
         rs_next = _run_rs(binary, "next", "--journal", str(journal), "--actor", actor, "--capability", "os:linux", "--capability", "tool:docker")
-        for key in ("mode", "paused", "validation_queue", "in_review", "validate", "claim"):
+        for key in ("mode", "paused", "validation_queue", "in_review", "validate", "validation_targets", "claim"):
             assert rs_next[key] == py_next[key], f"mismatch for {actor}.{key}"
 
 
@@ -101,4 +101,19 @@ def test_python_and_rust_check_config_and_paused_match(tmp_path):
     rs_val = _run_rs(binary, "next", "--journal", str(val_journal), "--actor", "bob", "--capability", "os:linux", "--capability", "tool:docker")
     assert py_val["mode"] == rs_val["mode"] == "validate"
     assert py_val["validate"] == rs_val["validate"] == ["NX-0001"]
+    assert py_val["validation_targets"] == rs_val["validation_targets"]
     assert py_val["claim"] == rs_val["claim"] == []
+
+    ro_journal = tmp_path / "readonly.jsonl"
+    ro_events = [
+        {"id": "e0", "kind": "policy", "actor": "@system", "time": "2026-01-01T00:00:00Z",
+         "policy": {"swarm": "nexus", "maintainers": ["boss"]}},
+        {"id": "e1", "kind": "task", "actor": "@system", "time": "2026-01-01T00:00:00Z",
+         "task": {"id": "NX-0001", "type": "developer", "priority": 1, "risk": "low", "execution": "container"}},
+        {"id": "e2", "kind": "task", "actor": "@system", "time": "2026-01-01T00:00:00Z",
+         "task": {"id": "NX-0002", "type": "documentation", "priority": 2, "risk": "low", "execution": "none"}},
+    ]
+    ro_journal.write_text("".join(json.dumps(ev) + "\n" for ev in ro_events))
+    py_ro = _run_py("next", "--journal", str(ro_journal), "--actor", "alice", "--no-execution")
+    rs_ro = _run_rs(binary, "next", "--journal", str(ro_journal), "--actor", "alice", "--no-execution")
+    assert py_ro["claim"] == rs_ro["claim"] == ["NX-0002"]

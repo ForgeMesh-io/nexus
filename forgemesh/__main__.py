@@ -41,14 +41,17 @@ def _load_events(args) -> list[dict]:
 
 
 def cmd_next(args) -> int:
-    caps = {c for c in (args.capability or capabilities.detect()["tags"]) if not c.startswith("resource:")}
+    if args.no_execution:
+        caps = {c for c in (args.capability or []) if not c.startswith("resource:")}
+    else:
+        caps = {c for c in (args.capability or capabilities.detect()["tags"]) if not c.startswith("resource:")}
     for res in getattr(args, "resource", None) or []:
         if not res or not all(ch.isalnum() or ch in "-_" for ch in res):
             raise SystemExit("invalid resource identifier")
         caps.add(f"resource:{res}")
     state = fold(_load_events(args), until=datetime.now(timezone.utc))
     salt = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    rec = scheduler.recommend(state, args.actor, caps, salt=salt)
+    rec = scheduler.recommend(state, args.actor, caps, salt=salt, no_execution=args.no_execution)
     if "tasks" not in rec:
         rec["tasks"] = {tid: {**state.tasks[tid].definition, "status": state.display_status(state.tasks[tid])}
                         for tid in rec["validate"] + rec["claim"]}
@@ -135,6 +138,7 @@ def main(argv=None) -> int:
             s.add_argument("--actor", required=True)
             s.add_argument("--capability", action="append", help="override detected capability tags")
             s.add_argument("--resource", action="append", help="opt in to a confirmed private resource ID")
+            s.add_argument("--no-execution", action="store_true", help="only suggest read-only tasks and skip capability detection")
         else:
             s.add_argument("--task")
         s.set_defaults(func=func)

@@ -4,10 +4,12 @@ from pathlib import Path
 import pytest
 
 from forgemesh import commands, config, sandbox, scheduler
-from forgemesh.core import fold
+from forgemesh.__main__ import main
+from forgemesh.core import SYSTEM, fold
+from forgemesh.journal import dumps
 from forgemesh.fingerprint import patch_id
 
-from .test_core import SHA, base, ev, submit, task
+from .test_core import SHA, base, ev, submit, task, vote
 
 DIGEST = "ghcr.io/forgemesh-io/nexus@sha256:" + "0" * 64
 
@@ -47,6 +49,78 @@ def test_recommend_prefers_blockers_and_priority():
     ts = [task("NX-0001", priority=2), task("NX-0002", priority=2), task("NX-0003", depends_on=["NX-0002"])]
     rec = scheduler.recommend(fold(base(*ts)), "a", set())
     assert rec["claim"][0] == "NX-0002"
+
+
+def test_recommend_falls_back_to_claims_when_the_validation_queue_is_ineligible():
+    events = base(task(), task("NX-0002"), validation_pressure={"dev_share_low": 0})
+    state = fold(events + [ev("claim", task="NX-0001"), submit()])
+    rec = scheduler.recommend(state, "alice", set())
+    assert rec["mode"] == "develop"
+    assert rec["claim"] == ["NX-0002"] and rec["validate"] == []
+
+
+def test_maintainer_only_blocker_does_not_request_more_passes():
+    events = base(task(), task("NX-0002")) + [
+        ev("claim", task="NX-0001"), submit(violations=["protected.py"]), vote("bob"),
+    ]
+    rec = scheduler.recommend(fold(events), "carol", set())
+    assert rec["in_review"] == 1 and rec["validation_queue"] == 0
+    assert rec["mode"] == "develop" and rec["claim"] == ["NX-0002"]
+    assert rec["validate"] == [] and rec["validation_targets"] == {}
+
+
+def test_recommend_reserves_a_missing_trusted_pass_for_trusted_actors():
+    events = base(task(risk="high")) + [ev("claim", task="NX-0001"), submit(pr=7), vote("bob")]
+    assert scheduler.recommend(fold(events), "carol", set())["validate"] == ["NX-0001"]
+    state = fold(events + [vote("carol")])
+    assert scheduler.recommend(state, "dave", set())["validate"] == []
+    rec = scheduler.recommend(state, "trusty", set())
+    assert rec["validation_queue"] == 1 and rec["validate"] == ["NX-0001"]
+    assert rec["validation_targets"]["NX-0001"] == {
+        "pr": 7, "head_sha": SHA,
+        "missing": {"independent_passes": 0, "trusted_pass": True, "maintainer_approval": True},
+    }
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_recommend_does_not_offer_claims_the_policy_would_reject(paused):
+    events = base(task(), task("NX-0002"), task("NX-0003"), max_active_claims_per_user=1)
+    events += [ev("claim", task="NX-0001"), ev("claim", task="NX-0003", actor="bob"),
+               submit(actor="bob", t="NX-0003", pr=3),
+               ev("policy", actor=SYSTEM, policy={**events[0]["policy"], "paused": paused})]
+    state = fold(events)
+    rec = scheduler.recommend(state, "alice", set())
+    if paused:
+        assert rec["mode"] == "paused" and rec["claim"] == [] and rec["validate"] == []
+    else:
+        assert rec["mode"] == "resume" and rec["resume"] == ["NX-0001"] and rec["claim"] == [] and rec["validate"] == []
+    carol = scheduler.recommend(state, "carol", set())
+    assert carol["claim"] == ([] if paused else ["NX-0002"])
+    assert carol["validate"] == ([] if paused else ["NX-0003"])
+
+
+def test_next_without_execution_filters_claims_and_validation_without_probing(tmp_path, capsys, monkeypatch):
+    tasks = [task(f"NX-000{i}", **settings) for i, settings in enumerate((
+        {"execution": "none"}, {}, {"execution": "none"}, {"execution": "container"},
+        {"execution": "none", "hardware": ["os:linux"]},
+        {"execution": "none", "validation": {"commands": ["pytest"]}},
+    ), 1)]
+    events = base(*tasks) + [
+        ev("claim", task="NX-0003"), submit(t="NX-0003", pr=3),
+        ev("claim", task="NX-0004", actor="bob"), submit(actor="bob", t="NX-0004", pr=4),
+    ]
+    journal = tmp_path / "journal.jsonl"
+    journal.write_text("".join(dumps(e) + "\n" for e in events))
+
+    def unexpected_probe():
+        pytest.fail("read-only task selection probed the machine")
+
+    monkeypatch.setattr("forgemesh.capabilities.detect", unexpected_probe)
+    assert main(["next", "--journal", str(journal), "--actor", "carol", "--no-execution"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["claim"] == ["NX-0001"]
+    assert result["validate"] == ["NX-0003"]
+    assert result["validation_targets"]["NX-0003"]["head_sha"] == SHA
 
 
 # ---- commands (untrusted input) ---------------------------------------------

@@ -35,7 +35,11 @@ def _blocks_count(state: State, task: Task) -> int:
     return sum(1 for t in state.tasks.values() if task.id in t.definition.get("depends_on", []))
 
 
-def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", limit: int = 5) -> dict:
+def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", limit: int = 5,
+              *, no_execution: bool = False) -> dict:
+    eligible = [t for t in state.tasks.values() if set(t.definition.get("hardware", [])) <= capabilities
+                and (not no_execution or (t.definition.get("execution") == "none"
+                                          and not t.definition.get("validation", {}).get("commands")))]
     mode = mode_for(state, actor, salt)
     if mode == "paused":
         return {"mode": mode, "validation_queue": state.validation_queue(),
@@ -52,21 +56,24 @@ def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", 
                 "validation_queue": state.validation_queue(),
                 "in_review": sum(1 for t in state.tasks.values() if t.status in IN_REVIEW)}
     validate = []
+    targets = {}
     actor_l = actor.lower()
-    for t in state.tasks.values():
+    for t in eligible:
         if t.status in {SUBMITTED, VALIDATING} and t.submission \
                 and actor_l not in {(t.claimant or "").lower(), (t.submission["author"] or "").lower()} \
-                and not any(v.lower() == actor_l for v in t.votes) \
-                and set(t.definition.get("hardware", [])) <= capabilities:
-            age = t.submission.get("at", "")
-            validate.append((t.definition["priority"], age, t.id))
+                and not any(v.lower() == actor_l for v in t.votes):
+            needs = state.validation_needs(t)
+            if needs["independent_passes"] or (needs["trusted_pass"] and state.is_trusted_validator(actor)):
+                sub = t.submission
+                targets[t.id] = {"pr": sub["pr"], "head_sha": sub["head_sha"], "missing": needs}
+                validate.append((t.definition["priority"], sub.get("at", ""), t.id))
     validate.sort()
+    validation_ids = [x[-1] for x in validate[:limit]]
     develop = []
-    for t in state.tasks.values():
+    can_claim = not state.policy.get("paused") and state.active_claims(actor) < state.policy["max_active_claims_per_user"]
+    for t in eligible if can_claim else ():
         d = t.definition
         if t.status not in CLAIMABLE or not state.deps_satisfied(t) or state.conflicts(t):
-            continue
-        if not set(d.get("hardware", [])) <= capabilities:
             continue
         if any(state.component_load(c) >= state.policy["wip_limit_per_component"] for c in d.get("components", [])):
             continue
@@ -75,12 +82,13 @@ def recommend(state: State, actor: str, capabilities: set[str], salt: str = "", 
         develop.append((review_bonus, d["priority"], -_blocks_count(state, t), rare_hw, t.id))
     develop.sort()
     # Match Rust: do not recommend validate mode when validate list is empty.
-    effective_mode = "validate" if (validate and mode == "validate") else "develop"
+    effective_mode = "validate" if (validate and (mode == "validate" or not develop)) else "develop"
     return {
         "mode": effective_mode,
         "validation_queue": state.validation_queue(),
         "in_review": sum(1 for t in state.tasks.values() if t.status in IN_REVIEW),
-        "validate": [x[-1] for x in validate[:limit]],
+        "validate": validation_ids,
+        "validation_targets": {tid: targets[tid] for tid in validation_ids},
         "claim": [x[-1] for x in develop[:limit]],
         "paused": bool(state.policy.get("paused")),
     }

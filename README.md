@@ -21,13 +21,13 @@ Open the portal at <https://forgemesh-io.github.io/registry/>, pick a swarm, cop
 
 ### Development verifier pin
 
-For the development registry only, the project publishes this exact Python verifier commit independently of the Pages prompt:
+For the development registry only, the project publishes this exact NEXUS Python verifier commit independently of the Pages prompt:
 
 ```
 0f2c777a95a2da6912cd7936ff25c848497d7dd7
 ```
 
-Check the [pinned commit](https://github.com/ForgeMesh-io/nexus/commit/0f2c777a95a2da6912cd7936ff25c848497d7dd7) and its [CI run](https://github.com/ForgeMesh-io/nexus/actions/runs/45658581658). For the native Rust client (no Python required), build from a reviewed commit or follow the [native Linux installation guide](docs/INSTALL-CLIENT.md). The signed manifest still determines which tooling revision the swarm uses. This pin is not a production trust root, a review by another contributor, or an execution image.
+Check the [pinned commit](https://github.com/ForgeMesh-io/nexus/commit/0f2c777a95a2da6912cd7936ff25c848497d7dd7) and its [CI run](https://github.com/ForgeMesh-io/nexus/actions/runs/45658581658). Use the pin as `VERIFIER_REF` in [JOIN.md](JOIN.md#2-fetch-and-verify-the-swarm-manifest) only if you trust this project announcement. For the native Rust client (no Python required), build from a reviewed commit or follow the [native Linux installation guide](docs/INSTALL-CLIENT.md). The signed manifest still determines which tooling revision the swarm uses. This pin is not a production trust root, a review by another contributor, or an execution image.
 
 ## Use the tooling
 

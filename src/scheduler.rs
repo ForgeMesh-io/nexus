@@ -35,7 +35,7 @@ pub fn recommend_for(
     })
 }
 
-pub(crate) fn recommend_eligible(
+pub fn recommend_eligible(
     state: &State,
     actor: &str,
     capabilities: &HashSet<String>,
@@ -43,11 +43,11 @@ pub(crate) fn recommend_eligible(
     salt: &str,
     eligible: impl Fn(&Task) -> bool,
 ) -> Value {
-    let queue = state.tasks.values().filter(|t| t.status.waiting()).count();
+    let queue = state.validation_queue();
     let in_review = state.tasks.values().filter(|t| t.status.review()).count();
     if state.policy.paused {
         return json!({"mode": "paused", "validation_queue": queue, "in_review": in_review,
-            "validate": [], "claim": [], "paused": true, "tasks": {}});
+            "validate": [], "validation_targets": {}, "claim": [], "paused": true, "tasks": {}});
     }
     let held: BTreeMap<_, _> = state
         .tasks
@@ -104,6 +104,10 @@ pub(crate) fn recommend_eligible(
                     .is_some_and(|a| a.eq_ignore_ascii_case(actor))
                 && !t.votes.keys().any(|v| v.eq_ignore_ascii_case(actor))
                 && matches(t)
+                && {
+                    let needs = state.validation_needs(t);
+                    needs.independent_passes > 0 || (needs.trusted_pass && state.trusted(actor))
+                }
         })
         .collect::<Vec<_>>();
     validate.sort_by_key(|t| {
@@ -113,19 +117,25 @@ pub(crate) fn recommend_eligible(
             &t.definition.id,
         )
     });
-    let mut develop = state
-        .tasks
-        .values()
-        .filter(|t| {
-            state.display_status(t).claimable()
-                && state.conflicts(t).is_empty()
-                && matches(t)
-                && t.definition
-                    .components
-                    .iter()
-                    .all(|c| state.component_load(c) < policy.wip_limit_per_component)
-        })
-        .collect::<Vec<_>>();
+    let can_claim = !state.policy.paused
+        && state.leased_count_for(actor) < state.policy.max_active_claims_per_user;
+    let mut develop = if can_claim {
+        state
+            .tasks
+            .values()
+            .filter(|t| {
+                state.display_status(t).claimable()
+                    && state.conflicts(t).is_empty()
+                    && matches(t)
+                    && t.definition
+                        .components
+                        .iter()
+                        .all(|c| state.component_load(c) < policy.wip_limit_per_component)
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![]
+    };
     let review_first = queue > 0 && bucket >= share;
     develop.sort_by_key(|t| {
         let d = &t.definition;
@@ -175,8 +185,22 @@ pub(crate) fn recommend_eligible(
             (&t.definition.id, spec)
         })
         .collect();
+    let validation_targets: BTreeMap<_, _> = validate
+        .iter()
+        .map(|t| {
+            (
+                &t.definition.id,
+                json!({
+                    "pr": t.submission["pr"],
+                    "head_sha": t.submission["head_sha"],
+                    "missing": state.validation_needs(t),
+                }),
+            )
+        })
+        .collect();
     json!({"mode": mode, "validation_queue": queue, "in_review": in_review,
-        "validate": ids(validate), "claim": ids(develop), "paused": policy.paused, "tasks": tasks})
+        "validate": ids(validate), "validation_targets": validation_targets,
+        "claim": ids(develop), "paused": policy.paused, "tasks": tasks})
 }
 
 #[cfg(test)]

@@ -127,6 +127,9 @@ enum Action {
         /// Execution modes allowed by this participant (defaults to `none`, plus `container` if Docker/Podman is detected).
         #[arg(long = "execution")]
         executions: Vec<String>,
+        /// Only suggest read-only tasks (`execution: "none"` with no validation commands) and skip capability detection.
+        #[arg(long)]
+        no_execution: bool,
         /// Optional collective-memory store to include public verified findings for eligible tasks.
         #[arg(long)]
         evidence_store: Option<PathBuf>,
@@ -792,22 +795,25 @@ fn run() -> Result<ExitCode> {
             capabilities,
             resources,
             executions,
+            no_execution,
             evidence_store,
             evidence_project,
             repo_root,
             commit,
         } => {
             let detected;
-            let mut tags: HashSet<String> = if capabilities.is_empty() {
+            let mut tags: HashSet<String> = if !capabilities.is_empty() {
+                capabilities
+                    .into_iter()
+                    .filter(|c| !c.starts_with("resource:"))
+                    .collect()
+            } else if no_execution {
+                HashSet::new()
+            } else {
                 detected = capabilities::detect();
                 core::strings(&detected["tags"])
                     .into_iter()
                     .map(str::to_owned)
-                    .collect()
-            } else {
-                capabilities
-                    .into_iter()
-                    .filter(|c| !c.starts_with("resource:"))
                     .collect()
             };
             for id in resources {
@@ -823,14 +829,24 @@ fn run() -> Result<ExitCode> {
                     "invalid execution mode '{mode}'; expected none, container, native, or isolated"
                 );
             }
-            let allowed_exec = scheduler::allowed_executions(&tags, &executions);
+            let allowed_exec = if no_execution {
+                HashSet::from(["none".to_owned()])
+            } else {
+                scheduler::allowed_executions(&tags, &executions)
+            };
             let state = core::fold(&read_journal(&source)?, Some(now))?;
-            let mut rec = scheduler::recommend_for(
+            let mut rec = scheduler::recommend_eligible(
                 &state,
                 &actor,
                 &tags,
                 &allowed_exec,
                 &now.format("%Y-%m-%d").to_string(),
+                |t| {
+                    !no_execution
+                        || t.raw["validation"]["commands"]
+                            .as_array()
+                            .is_none_or(|c| c.is_empty())
+                },
             );
             if let Some(store_path) = evidence_store {
                 let store = evidence::EvidenceStore::load(&store_path, &evidence_project)?;

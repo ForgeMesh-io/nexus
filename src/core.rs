@@ -69,7 +69,7 @@ pub struct Policy {
     pub paused: bool,
     pub lease_hours: f64,
     max_renewals: u64,
-    max_active_claims_per_user: u64,
+    pub max_active_claims_per_user: u64,
     pub wip_limit_per_component: u64,
     required_passes: Passes,
     maintainer_approval_from: Risk,
@@ -136,6 +136,13 @@ impl Definition {
     pub fn raw_lease_hours(&self) -> Option<f64> {
         self.lease_hours
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ValidationNeeds {
+    pub independent_passes: u64,
+    pub trusted_pass: bool,
+    pub maintainer_approval: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -332,15 +339,15 @@ impl State {
         .context("lease exceeds clock range")
     }
 
-    fn maintainer(&self, actor: &str) -> bool {
+    pub fn maintainer(&self, actor: &str) -> bool {
         actor == SYSTEM || self.policy.maintainers.iter().any(|m| m == actor)
     }
 
-    fn trusted(&self, actor: &str) -> bool {
+    pub fn trusted(&self, actor: &str) -> bool {
         self.maintainer(actor) || self.policy.trusted_validators.iter().any(|m| m == actor)
     }
 
-    fn leased_count_for(&self, actor: &str) -> u64 {
+    pub fn leased_count_for(&self, actor: &str) -> u64 {
         self.tasks
             .values()
             .filter(|t| {
@@ -352,15 +359,53 @@ impl State {
             .count() as u64
     }
 
+    pub fn validation_needs(&self, task: &Task) -> ValidationNeeds {
+        let sha = &task.submission["head_sha"];
+        let passes = task
+            .votes
+            .iter()
+            .filter(|(_, v)| &v["sha"] == sha && v["verdict"] == "pass")
+            .map(|(actor, _)| actor)
+            .collect::<Vec<_>>();
+        let risk = task.definition.risk;
+        let req = &self.policy.required_passes;
+        let needed = match risk {
+            Risk::Low => req.low,
+            Risk::Medium => req.medium,
+            Risk::High => req.high,
+            Risk::Critical => req.critical,
+            Risk::Never => 0,
+        };
+        let maintainer_required = risk >= self.policy.maintainer_approval_from
+            || !strings(&task.submission["violations"]).is_empty();
+        ValidationNeeds {
+            independent_passes: needed.saturating_sub(passes.len() as u64),
+            trusted_pass: risk >= self.policy.trusted_vote_from
+                && !passes.iter().any(|v| self.trusted(v)),
+            maintainer_approval: maintainer_required && &task.approval["sha"] != sha,
+        }
+    }
+
+    pub fn validation_queue(&self) -> usize {
+        self.tasks
+            .values()
+            .filter(|t| {
+                matches!(t.status, Submitted | Validating) && {
+                    let needs = self.validation_needs(t);
+                    needs.independent_passes > 0 || needs.trusted_pass
+                }
+            })
+            .count()
+    }
+
     fn evaluate(&self, task: &mut Task, now: Clock) -> Result<String> {
         let sha = &task.submission["head_sha"];
-        let by_verdict = |verdict| {
-            task.votes
-                .iter()
-                .filter(|(_, v)| &v["sha"] == sha && v["verdict"] == verdict)
-                .map(|(actor, _)| actor)
-                .collect::<Vec<_>>()
-        };
+        let fails = task
+            .votes
+            .iter()
+            .filter(|(_, v)| &v["sha"] == sha && v["verdict"] == "fail")
+            .map(|(actor, _)| actor)
+            .collect::<Vec<_>>();
         let risk = task.definition.risk;
         let req = &self.policy.required_passes;
         let needed = match risk {
@@ -370,7 +415,6 @@ impl State {
             Risk::Critical => req.critical,
             Risk::Never => bail!("invalid task risk"),
         };
-        let fails = by_verdict("fail");
         if fails.iter().any(|v| self.trusted(v)) || fails.len() as u64 >= needed {
             let other_leased = task
                 .claimant
@@ -398,21 +442,18 @@ impl State {
             task.status = ChangesRequested;
             return Ok(format!("changes requested by validators: {reason}"));
         }
-        let passes = by_verdict("pass");
+        let needs = self.validation_needs(task);
         let mut missing = vec![];
-        if needed > passes.len() as u64 {
+        if needs.independent_passes > 0 {
             missing.push(format!(
                 "{} more independent pass vote(s)",
-                needed - passes.len() as u64
+                needs.independent_passes
             ));
         }
-        if risk >= self.policy.trusted_vote_from && !passes.iter().any(|v| self.trusted(v)) {
+        if needs.trusted_pass {
             missing.push("a pass from a trusted validator".into());
         }
-        if (risk >= self.policy.maintainer_approval_from
-            || !strings(&task.submission["violations"]).is_empty())
-            && &task.approval["sha"] != sha
-        {
+        if needs.maintainer_approval {
             missing.push("maintainer approval".into());
         }
         task.status = if missing.is_empty() {

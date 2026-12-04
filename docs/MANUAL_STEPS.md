@@ -24,6 +24,15 @@ Things that cannot (or must not) be automated by an agent. Tick them in a tracki
 - After reviewing the migration and its CI, pin both the reusable workflow and its `nexus-ref` to the same reviewed NEXUS commit. Set `rust-coordinator: true` on one swarm only. Verify the first run, including task decisions and replies, before changing another caller.
 - To roll back, remove `rust-coordinator: true` or restore the previous caller pins. Keep the `forgemesh-state` branch intact. The Python coordinator can replay the Rust journal; do not rewind it to undo a config or task decision.
 
+## First NEXUS contribution
+
+The read-only `NX-0006` pilot does not need an image. An outside contributor can author the PR, another participant can validate it, and the current human CODEOWNER can review and merge if they did not help write the patch. Step 1 is required when the current CODEOWNER is the author or is otherwise ineligible. Steps 2–3 are required before offering tasks that execute candidate code.
+
+1. Invite an independent human maintainer with write access to NEXUS and the registry. If the existing CODEOWNER authored the pending PRs, have the new maintainer author PRs adding their own CODEOWNERS coverage (including path-specific overrides), for the existing CODEOWNER to review. Then the new maintainer can review the pending PRs normally. Keep the required approval; a second AI session under the author's login is not an independent review or vote.
+2. Protect `v*` tag creation, updates and deletion. In the `release` environment, require an independent reviewer, enable **Prevent self-review**, disable admin bypass and allow only `v*` tags to deploy. Configure all of this before creating a release tag: GitHub creates a missing environment without protections. The image workflow tests the tagged tree before requesting approval.
+3. Tag a reviewed NEXUS commit and have the independent reviewer approve the image job. Make the NEXUS package publicly readable. Verify its provenance against the workflow, source commit and image digest before asking the registry signer to publish the NEXUS manifest update with that digest and reviewed `nexus_ref`. Publish the trusted verifier commit in the reviewed GitHub release announcement, independently of the Pages prompt. Re-verify the published manifest and confirm the image can be pulled without GHCR credentials. Never use a mutable tag for onboarding.
+4. From a fresh session, copy **Join NEXUS** from the public portal. Record links to the accepted claim, submitted PR, independent SHA-bound vote and `MERGED` journal state with no audit flag. Keep development and production trust roots distinct; public production onboarding requires the offline ceremony.
+
 ## Registry
 
 - [ ] Create the `online-keys` environment on `registry` (deployment branches: `main` only, no required reviewers so the daily re-signing is never blocked) and store the online keys (`snapshot`, `timestamp`) as its secrets `SNAPSHOT_KEY` and `TIMESTAMP_KEY`. Set the repository variable `NEXUS_REF` to the pinned nexus commit.
