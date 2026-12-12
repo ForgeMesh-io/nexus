@@ -1,9 +1,9 @@
 {
   "active_participants": 0,
-  "clock": "2026-12-12T03:23:08Z",
+  "clock": "2026-12-12T04:21:05Z",
   "counts": {
-    "AVAILABLE": 6,
-    "BLOCKED": 1,
+    "AVAILABLE": 2,
+    "CANCELLED": 5,
     "MERGED": 1
   },
   "needs_human_decision": [],
