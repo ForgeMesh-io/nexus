@@ -1,26 +1,26 @@
-# Progress
+# Deployment evidence
 
-Updated: 2026-12-04. Only facts that were checked locally are listed.
+Snapshot: 2026-12-12 UTC. These observations refer to specific revisions. Check the [live registry](https://forgemesh-io.github.io/registry/), default branches and workflow runs before acting. Next steps are in the [roadmap](ROADMAP.md).
 
-## Done
+| Surface | Evidence | Limit |
+|---|---|---|
+| Nexus | [Default branch CI at `d7bda4d`](https://github.com/ForgeMesh-io/nexus/actions/runs/47440101661); [Rust tooling at `60bf0dc`](https://github.com/ForgeMesh-io/nexus/actions/runs/47439256209) | A successful build does not publish a release. |
+| Isolation | [Candidate CI at `caae6f6`](https://github.com/ForgeMesh-io/nexus/actions/runs/48931534195) exercised Bubblewrap with `NEXUS_TEST_BWRAP=1` and passed 105 Python/parity tests. | This is PR evidence, not the deployed coordinator pin. |
+| Public coordination | [NEXUS](https://github.com/ForgeMesh-io/nexus/actions/runs/48929864641) and [VIE](https://github.com/ForgeMesh-io/vie/actions/runs/48928010012) ran on Dec 12. All three callers selected Rust at `60bf0dc11e14dcc445a6b14346aeb592b127a6ef`. | [ORBIS last observed success](https://github.com/ForgeMesh-io/anyps5/actions/runs/47446218256) was Dec 4. Manual dispatch returned HTTP 422 despite an enabled repository setting. |
+| Onboarding | [NX-0006](https://github.com/ForgeMesh-io/nexus/pull/11) reached merge; [follow-up](https://github.com/ForgeMesh-io/nexus/pull/12) documented autonomous polling. | The original session needed a reminder. A fresh no-reminder run is unverified. |
+| Development registry | [Daily Pages deployment](https://github.com/ForgeMesh-io/registry/actions/runs/48933316313); Rust and Python verified all three public targets in fresh and reused caches. [Pin alignment proposal](https://github.com/ForgeMesh-io/registry/pull/5). | The served development manifests still pointed to `97fbb27` (NEXUS) and `8f0500e` (VIE and ORBIS), with empty image maps. Successful verification alone does not establish caller alignment. |
+| Release | A local Linux x86-64 `1.0.0` preview was packaged and extracted. Tag protection and GitHub release immutability were enabled. | No official release observed. The sole configured environment reviewer cannot approve a self-initiated deployment. |
+| Scale | [Load simulation](benchmarks/run_load_200.sh): 200 simulated agents, 50 tasks, 50 accepted claims, zero double claims in 3,676 ms. [Workflow audit](docs/audits/NX-0004-workflow-audit.md). | Local bare Git; not hosted throughput, participant count or productivity. |
 
-| Item | Evidence |
-|---|---|
-| Core state machine & P0/P1/origin-main coordination parity (`max_active_claims_per_user = 1`, case-insensitive single-lease invariant, fail-closed HTTP 401/403/404 journal fetch, `validation_needs`, `validation_queue`, `validation_targets`, `--no-execution`, `paused`/`resume` contract, duplicate reply guard) | `cargo fmt --all -- --check`, `cargo clippy --offline --locked --profile fast --all-targets -- -D warnings`, `cargo test --offline --locked --profile fast -- --skip pilot_patch_checks_scope_and_isolation_in_bubblewrap` (68 passed), `FORGEMESH_REQUIRE_RUST_PARITY=1 pytest -q` (105 passed) |
-| Release `1.0.0` Linux packaging & workflow triggers | `sh scripts/package-linux.sh` built `forgemesh-1.0.0-x86_64-unknown-linux-gnu.tar.gz` (`forgemesh 1.0.0`, SHA-256 verified); `.github/workflows/client-artifact.yml` publishes attested release assets on `v*` tags |
-| Bounded native session (D7/D8) | Signed repository binding, local resource declarations, optional action and wall-clock limits, and reserve/dispatch/settle (`tests/session_walkthrough.rs`, 7 passed). |
-| Private bounded intake pilot (`pilot`, `pilot_patch`, `pilot_github`, `pilot_http`, `pilot_mcp`, `pilot_cli`) | SQLite `0600` ledger with idempotency, clock-regression guard, atomic `VACUUM INTO` backup + restore (`tests/pilot.rs`, 4 passed; `pilot_patch_checks_scope_and_isolation_in_bubblewrap` skipped in nested container sandbox) |
-| Revision-bound collective memory (`evidence`) & issue planning (`plan`) | Whole-observation digest binding, commit/blob checks, GitHub issue snapshot and repository binding, batch pre-validation, drift suggestions (`tests/evidence_planner.rs`, 7 passed; `tests/github_http.rs`, 2 passed). |
-| Projections & coordination helpers (`dashboard`, `overlap`, `export-cases`, lease reminders) | Schema-validated dashboard, active-submission overlaps, lease reminders, and case exports (`tests/coordinator_features.rs`, 3 passed). |
-| Workflow security hardening (`NX-0004`) & 200-agent load benchmark (`NX-0005`) | Audit report at `docs/audits/NX-0004-workflow-audit.md`; 40-agent CI tests (`tests/coordinator.rs`, 6 passed) and 200-agent bare-Git load simulation (`benchmarks/run_load_200.sh`: 50 accepted claims, 0 double claims in 3,676 ms). |
-| Committed-tree attestation boundary (`src/sandbox.rs`) & TUF verifying client (`src/verify.rs`) | Exports committed `HEAD` via `git archive`, bounds output, checks HTTPS/loopback and version-floor rollback + expired-timestamp rejection (`tests/sandbox.rs`, 1 passed; `tests/verify.rs`, 9 passed). |
-| Static portal (`registry/`) | `python3 -m unittest` (3 passed) and `node --test test_portal.cjs` (9 passed). |
-| Swarm configurations | NEXUS (8 tasks), VIE (12 tasks on `main`), and ORBIS (14 tasks) checked with `forgemesh 1.0.0 check-config`. |
+## Reproduce the local checks
 
-## Remaining human / external gates (not automatable)
+Use a trusted tooling checkout on Linux with Rust, Git, Bubblewrap, Python 3.12 and the hashed dependencies in `docker/requirements.lock`:
 
-- Publishing the attested/signed release binary archive, pinned commit SHAs in docs/caller workflows, signed TUF manifest, GitHub App repository installation/uninstallation qualification, and live branch protection rules on GitHub.
-- Production offline key ceremony (`docs/KEY_CEREMONY.md`), key holders (`docs/MANUAL_STEPS.md`), and production registry cutover.
-- Live multi-turn external provider harness sessions beyond local simulation and independent external volunteer onboarding without operator coaching (`docs/blueprint/16-DEVELOPER-EXPERIENCE.md`).
-- Recruiting an independent human blind assessor and running the frozen three-arm comparison (`docs/blueprint/15-EVALUATION-AND-BENCHMARKS.md`).
-- Real Windows hardware execution of `NX-0008` capability detection (offline PowerShell/CIM parser unit-tested in `src/capabilities.rs`).
+```sh
+cargo fmt --all --check
+NEXUS_TEST_BWRAP=1 cargo test --locked --profile fast
+cargo clippy --locked --profile fast --all-targets -- -D warnings
+FORGEMESH_REQUIRE_RUST_PARITY=1 FORGEMESH_BIN="$PWD/target/fast/forgemesh" python -m pytest -q
+```
+
+See [session recovery](tests/session_walkthrough.rs), [coordination](tests/coordinator.rs), [private intake](tests/pilot.rs), [registry rollback and expiry](tests/verify.rs) and [evidence and planning](tests/evidence_planner.rs). These fixtures do not establish independent review, live provider metering or a measured gain in human time.

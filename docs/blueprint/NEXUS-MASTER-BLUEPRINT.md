@@ -25,7 +25,9 @@ The [source register](SOURCE-REGISTER.md) inventories 177 entries; 36 were retri
 
 ## Architecture retained after critical review
 
-**Maintainer decisions (target behavior, 2026-11-30):** participation starts in a repository whose maintainer has integrated Nexus. A fork may opt in for itself, never for its upstream. A [README badge opens that project's invitation](17-WEBSITE-AND-IDENTITY.md#joining-from-a-project-readme) on the Nexus site. Start with one issue: a project-level advisory model may draft up to three missions for the maintainer to accept, edit or dismiss together. Later it may proactively suggest improvements from project changes, without admitting its own suggestions. See [project planning](08-SWARM-INTELLIGENCE.md). Once a volunteer joins, the default is one admitted mission at a time with **no additional Nexus session cap** until provider quota exhaustion or stop. The volunteer can choose a tighter limit. See [session boundaries](16-DEVELOPER-EXPERIENCE.md). Test that flow on Nexus first with the [single-maintainer rehearsal](15-EVALUATION-AND-BENCHMARKS.md); it does not stand in for independent review.
+**Project integration:** participation starts in a repository whose maintainer has integrated Nexus. A fork may opt in for itself, never for its upstream. A [README badge opens that project's invitation](17-WEBSITE-AND-IDENTITY.md#joining-from-a-project-readme) on the Nexus site. Start with one issue: a project-level advisory model may draft up to three missions for the maintainer to accept, edit or dismiss together. Later it may proactively suggest improvements from project changes, without admitting its own suggestions. See [project planning](08-SWARM-INTELLIGENCE.md).
+
+**Public invitation scope:** one eligible mission, no mandatory personal time, token or action cap. After setup the harness waits for decisions autonomously and stops after accepted submission or an earlier stop condition. See [session boundaries](16-DEVELOPER-EXPERIENCE.md). Test that flow on Nexus first with the [single-maintainer rehearsal](15-EVALUATION-AND-BENCHMARKS.md); it does not stand in for independent review.
 
 ```mermaid
 flowchart LR

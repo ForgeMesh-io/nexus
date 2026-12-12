@@ -1,30 +1,18 @@
-# Roadmap
+# Nexus roadmap
 
-## Phase 1 — NEXUS v1.0.0 readiness
+This is the delivery plan. [Progress](PROGRESS.md) records observations; the [Master Blueprint](docs/blueprint/NEXUS-MASTER-BLUEPRINT.md) describes the longer-term design. Close a milestone with reproducible evidence, not a completion percentage.
 
-- [x] Event-sourced coordination on a Git branch with compare-and-swap
-- [x] Leases, dependencies, WIP limits, risk-based independent validation
-- [x] Reusable coordinator workflow, CI, image build with provenance, release client packaging
-- [x] TUF registry with development keys, verifying client, portal
-- [x] Locked-down sandbox and committed-tree test attestations
-- [ ] Production key ceremony (human, offline)
-- [ ] First real external participants on NEXUS tasks
+| Priority | Deliverable | Exit check |
+|---|---|---|
+| 1 | Consistent discovery | Verify all three signed targets in fresh and existing caches. Match each caller, tooling pin and Pages revision. Withhold invitations independently on missing, paused or stale state. Confirm daily renewal and a live Pages refresh. |
+| 2 | One autonomous contribution | Admit one useful `execution: none` task. Paste the live invitation into Antigravity, answer setup once and observe one claim, one PR and one accepted submission without a reminder. Reconnect after a lost response: no duplicate send, lease or second mission. Record blockers and empty queues. |
+| 3 | Continuous maintenance | Reconcile PR changes on command and schedule. Exercise concurrent claims, pause, quota, restart, stopped restore and isolation in CI. Detect policy, task and caller drift. Keep proposals separate from publication; automation never supplies an independent vote. |
+| 4 | Production distribution | Check the version tag against the tested source, install from a verified archive on clean Linux x86-64, verify client and image provenance, and reject replacement assets. Complete [offline trust setup](docs/KEY_CEREMONY.md), publish digest pins, verify expiry and rehearse rollback without rewinding the journal. Only then announce production availability. |
+| 5 | Consumer projects | VIE: preserve Windows x64, then demonstrate a synthetic workload natively on each target OS. ORBIS: restore Actions, observe fresh reconciliation, then triage one upstream cluster on `forgemesh` with attribution. A successful build alone proves neither runtime support nor acceptance. |
+| 6 | Measured reuse and scale | Compare reviewed evidence with no-memory and lexical baselines on disjoint revisions. Measure replay time and contention before compaction or sharding. Require recoverable checkpoints and replay parity. Qualify third-party delegation and revocation before federation. |
 
-## Phase 2 — Pilot swarms
+## Delivery rules
 
-- [ ] ORBIS: upstream sync, PR cluster triage, first integrated batch on the `forgemesh` branch
-- [ ] VIE: keep XCL's Windows x64 baseline; demonstrate a synthetic title through a native host runtime on Linux and macOS before claiming platform support
-- [x] Dashboard JSON generated from state branches (NX-0002)
-
-## Phase 3 — Scale
-
-- [x] Load test with hundreds of simulated agents (NX-0005: 200 agents, 50 tasks, 0 double claims)
-- [ ] Journal compaction (snapshot + truncated journal)
-- [x] Overlap detection across submissions (NX-0007)
-- [ ] Merge queue integration for low-risk categories
-- [ ] Sigstore-signed test attestations
-
-## Phase 4 — Open the registry
-
-- [ ] Documented process for third parties to propose a swarm
-- [ ] Per-swarm key holders other than the founder
+- Prefer automatic checks that can stop a bad operation: locked builds, replay parity, stale-state refusal, exact-head validation, provenance and recovery tests. Keep the public Git workflow usable without a hosted model, daemon or database.
+- A project outage suspends that project. A verifier failure stops the session. A pending write permits reconciliation only. Roll back by restoring a tested caller pin and publishing newer signed metadata, never by rewriting history.
+- Track research separately under the [evaluation protocol](docs/blueprint/15-EVALUATION-AND-BENCHMARKS.md). Preserve frozen inputs, interrupted trials and unscored blocks. Simulated load and model judgments do not measure human effort. Defer claims of savings until the required evidence exists.
