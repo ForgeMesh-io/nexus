@@ -217,6 +217,12 @@ fn bwrap_available() -> bool {
             "--ro-bind",
             "/usr",
             "/usr",
+            "--ro-bind-try",
+            "/lib",
+            "/lib",
+            "--ro-bind-try",
+            "/lib64",
+            "/lib64",
             "/usr/bin/true",
         ])
         .output()
