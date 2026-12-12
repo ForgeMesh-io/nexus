@@ -53,6 +53,15 @@ jobs:
           subject-name: ghcr.io/forgemesh-io/base
           subject-digest: ${{ steps.base.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
+      - name: Verify the base before using it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.base.outputs.digest }}
+        run: |
+          gh attestation verify "oci://ghcr.io/forgemesh-io/base@$DIGEST" --bundle-from-oci \
+            --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/images.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - id: nexus
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -67,6 +76,15 @@ jobs:
           subject-name: ghcr.io/forgemesh-io/nexus
           subject-digest: ${{ steps.nexus.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
+      - name: Verify the Nexus digest before reporting it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.nexus.outputs.digest }}
+        run: |
+          gh attestation verify "oci://ghcr.io/forgemesh-io/nexus@$DIGEST" --bundle-from-oci \
+            --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/images.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - name: Summary
         env:
           BASE: ${{ steps.base.outputs.digest }}
