@@ -770,6 +770,24 @@ fn session_harness_lifecycle_and_terminations() {
         Some(TerminationReason::ProviderQuotaRefused)
     );
 
+    let mut invited = sess.clone();
+    invited.invitation = Some(forgemesh::session::Invitation {
+        registry: "https://example.org".into(),
+        anchor: ANCHOR.into(),
+        cache: tmp.path().join("cache"),
+    });
+    let later = now + Duration::hours(25);
+    for _ in 0..2 {
+        let decision = invited
+            .reconcile_and_plan(&s_expired, &caps, &execs, false, true, later)
+            .unwrap();
+        assert_eq!(decision.action, "halted");
+        assert!(decision.mission.is_none());
+        invited.record_quota_refusal("quota", later);
+        invited.save(&session_path).unwrap();
+        invited = SessionState::load(&session_path).unwrap();
+    }
+
     let recovered = sess
         .reconcile_and_plan(
             &s_expired,
@@ -1124,6 +1142,24 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
         .join("\n");
     fs::write(&journal_file, wrong_pr).unwrap();
     assert_eq!(settle(&stale)["state"], "unknown");
+    let mut invited = SessionState::load(&session_file).unwrap();
+    invited.invitation = Some(forgemesh::session::Invitation {
+        registry: "https://example.org".into(),
+        anchor: ANCHOR.into(),
+        cache: tuf_cache.clone(),
+    });
+    let events = forgemesh::journal::parse(&original).unwrap();
+    let state = fold(&events, Some(Utc::now())).unwrap();
+    let refused = invited
+        .settle_dispatch(
+            stale["reservation"].as_str().unwrap(),
+            &events,
+            &state,
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(refused.state, "refused");
+    assert_eq!(invited.status, SessionStatus::Stopped);
     fs::write(&journal_file, original).unwrap();
     assert_eq!(settle(&stale)["state"], "refused");
     assert_eq!(
@@ -1145,15 +1181,11 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
     .unwrap();
     update_journal();
     // The same coordinator receipt closes a signed invitation even with another task available.
-    let mut invited = SessionState::load(&session_file).unwrap();
-    invited.invitation = Some(forgemesh::session::Invitation {
-        registry: "https://example.org".into(),
-        anchor: ANCHOR.into(),
-        cache: tuf_cache.clone(),
-    });
+    let mut accepted = SessionState::load(&session_file).unwrap();
+    accepted.invitation = invited.invitation;
     let events = forgemesh::journal::parse(&fs::read_to_string(&journal_file).unwrap()).unwrap();
     let state = fold(&events, Some(Utc::now())).unwrap();
-    invited
+    accepted
         .settle_dispatch(
             granted["reservation"].as_str().unwrap(),
             &events,
@@ -1162,7 +1194,7 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
         )
         .unwrap();
     let saved = root.join("invited.json");
-    invited.save(&saved).unwrap();
+    accepted.save(&saved).unwrap();
     let mut invited = SessionState::load(&saved).unwrap();
     assert_eq!(invited.status, SessionStatus::Completed);
     let caps = HashSet::from(["read".into()]);
