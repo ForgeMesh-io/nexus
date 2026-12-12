@@ -5,6 +5,8 @@
   "description": "Static definition of a unit of work. Runtime status, claims and history are derived from the journal, never stored here.",
   "type": "object",
   "additionalProperties": false,
+  "if": {"required": ["execution"], "properties": {"execution": {"const": "none"}}},
+  "then": {"properties": {"validation": {"properties": {"commands": {"maxItems": 0}}}}},
   "required": ["id", "swarm", "title", "objective", "type", "priority", "risk", "acceptance"],
   "properties": {
     "id": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{1,15}-[0-9]{4,}$"},

@@ -379,6 +379,10 @@ fn session_reserves_one_dispatch_and_settles_only_its_coordinator_decision() {
         id,
     ];
     assert_eq!(cli_json(&settle)["state"], "unknown");
+    let mut wait = settle.to_vec();
+    wait.extend(["--wait-seconds", "1"]);
+    assert_eq!(cli_json(&wait)["state"], "unknown");
+    assert!(!cli(&reserve).status.success());
     let legacy = [
         "session",
         "record-receipt",
@@ -418,15 +422,17 @@ fn session_reserves_one_dispatch_and_settles_only_its_coordinator_decision() {
         Utc::now(),
     )
     .unwrap();
-    fs::write(
-        journal,
-        git(
-            &dir.path().join("remote.git"),
-            &["show", "forgemesh-state:journal.jsonl"],
-        ),
-    )
-    .unwrap();
-    assert_eq!(cli_json(&settle)["receipt"]["reference"], "c:2:0");
+    let published = git(
+        &dir.path().join("remote.git"),
+        &["show", "forgemesh-state:journal.jsonl"],
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            fs::write(journal, published).unwrap();
+        });
+        assert_eq!(cli_json(&wait)["receipt"]["reference"], "c:2:0");
+    });
     assert_eq!(cli_json(&settle)["state"], "accepted");
     let status = cli_json(&["session", "status", "--file", session]);
     assert_eq!(status["actions_used"], 1);
@@ -470,6 +476,41 @@ fn session_start_binds_the_selected_repository_to_the_signed_invitation() {
     assert_eq!(verified["invitation"]["anchor"], ANCHOR);
     assert_eq!(verified["repo"], "FRGMesh/nexus-join-rehearsal-wrgegoil");
     assert_eq!(verified["max_actions"], Value::Null);
+
+    let before = fs::read(&file).unwrap();
+    let file = file.to_str().unwrap();
+    let local = dir.path().join("local.jsonl");
+    let at = forgemesh::core::time(Utc::now());
+    let policy = json!({"id":"p","kind":"policy","actor":"@system","time":at,"policy":{"swarm":"rehearsal"}});
+    fs::write(&local, format!("{policy}\n")).unwrap();
+    let resume = cli(&[
+        "session",
+        "resume",
+        "--file",
+        file,
+        "--journal",
+        local.to_str().unwrap(),
+    ]);
+    let manual = cli(&[
+        "session",
+        "record-receipt",
+        "--file",
+        file,
+        "--action",
+        "submit",
+        "--task-id",
+        "QA-0001",
+    ]);
+    assert!(
+        !resume.status.success() && !manual.status.success(),
+        "local resume: {}, manual receipt: {}",
+        resume.status,
+        manual.status
+    );
+    for rejected in [resume, manual] {
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("GitHub journal"));
+    }
+    assert_eq!(fs::read(file).unwrap(), before);
 }
 
 #[test]
@@ -763,6 +804,24 @@ fn session_harness_lifecycle_and_terminations() {
         still_halted.terminal_reason,
         Some(TerminationReason::ProviderQuotaRefused)
     );
+
+    let mut invited = sess.clone();
+    invited.invitation = Some(forgemesh::session::Invitation {
+        registry: "https://example.org".into(),
+        anchor: ANCHOR.into(),
+        cache: tmp.path().join("cache"),
+    });
+    let later = now + Duration::hours(25);
+    for _ in 0..2 {
+        let decision = invited
+            .reconcile_and_plan(&s_expired, &caps, &execs, false, true, later)
+            .unwrap();
+        assert_eq!(decision.action, "halted");
+        assert!(decision.mission.is_none());
+        invited.record_quota_refusal("quota", later);
+        invited.save(&session_path).unwrap();
+        invited = SessionState::load(&session_path).unwrap();
+    }
 
     let recovered = sess
         .reconcile_and_plan(
@@ -1118,6 +1177,24 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
         .join("\n");
     fs::write(&journal_file, wrong_pr).unwrap();
     assert_eq!(settle(&stale)["state"], "unknown");
+    let mut invited = SessionState::load(&session_file).unwrap();
+    invited.invitation = Some(forgemesh::session::Invitation {
+        registry: "https://example.org".into(),
+        anchor: ANCHOR.into(),
+        cache: tuf_cache.clone(),
+    });
+    let events = forgemesh::journal::parse(&original).unwrap();
+    let state = fold(&events, Some(Utc::now())).unwrap();
+    let refused = invited
+        .settle_dispatch(
+            stale["reservation"].as_str().unwrap(),
+            &events,
+            &state,
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(refused.state, "refused");
+    assert_eq!(invited.status, SessionStatus::Stopped);
     fs::write(&journal_file, original).unwrap();
     assert_eq!(settle(&stale)["state"], "refused");
     assert_eq!(
@@ -1138,6 +1215,36 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
     )
     .unwrap();
     update_journal();
+    // The same coordinator receipt closes a signed invitation even with another task available.
+    let mut accepted = SessionState::load(&session_file).unwrap();
+    accepted.invitation = invited.invitation;
+    let events = forgemesh::journal::parse(&fs::read_to_string(&journal_file).unwrap()).unwrap();
+    let state = fold(&events, Some(Utc::now())).unwrap();
+    accepted
+        .settle_dispatch(
+            granted["reservation"].as_str().unwrap(),
+            &events,
+            &state,
+            Utc::now(),
+        )
+        .unwrap();
+    let saved = root.join("invited.json");
+    accepted.save(&saved).unwrap();
+    let mut invited = SessionState::load(&saved).unwrap();
+    assert_eq!(invited.status, SessionStatus::Completed);
+    let caps = HashSet::from(["read".into()]);
+    let plan = invited
+        .reconcile_and_plan(
+            &state,
+            &caps,
+            &allowed_executions(&caps, &[]),
+            false,
+            true,
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(plan.action, "halted");
+    assert!(plan.mission.is_none());
     assert_eq!(settle(&granted)["state"], "accepted");
 
     let next_in_session = cli_json(&[

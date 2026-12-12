@@ -27,6 +27,8 @@ pub enum SessionStatus {
 #[serde(rename_all = "snake_case")]
 pub enum TerminationReason {
     ManualStop,
+    MissionCompleted,
+    MissionBlocked,
     ShortLimitReached,
     ProviderQuotaRefused,
     Revoked,
@@ -169,7 +171,7 @@ struct PendingDispatch {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settlement {
     reservation: String,
-    state: String,
+    pub state: String,
     receipt: Option<SessionReceipt>,
 }
 
@@ -580,6 +582,18 @@ impl SessionState {
             }
         }
 
+        if let Some(reason) = self.invitation_end() {
+            self.finish_invitation(reason);
+            return Ok(ResumeDecision {
+                action: "halted".to_owned(),
+                reason: format!("invitation ended ({reason:?})"),
+                reconciled_expired_lease: None,
+                mission: None,
+                recommendation: None,
+                terminal_reason: self.terminal_reason,
+            });
+        }
+
         if self.deadline_reached(now) {
             self.status = SessionStatus::Completed;
             self.terminal_reason = Some(TerminationReason::ShortLimitReached);
@@ -636,6 +650,38 @@ impl SessionState {
         let held_entry = held_entries.next();
         let multiple_leases = held_entries.next().is_some();
 
+        // A delayed claim receipt can arrive after the lease has already expired.
+        let invited_task = self
+            .active_mission
+            .as_ref()
+            .map(|m| &m.task_id)
+            .or_else(|| {
+                self.last_receipt
+                    .as_ref()
+                    .filter(|r| matches!(r.action.as_str(), "claim" | "renew"))
+                    .map(|r| &r.task_id)
+            });
+        if self.invitation.is_some()
+            && let Some(id) = invited_task
+            && held_entry.is_none_or(|t| t.definition.id != *id)
+        {
+            let id = id.clone();
+            self.active_mission = None;
+            self.finish_invitation(TerminationReason::MissionBlocked);
+            self.push_event(now, "lease_lost", format!("no longer holding {id}"));
+            return Ok(ResumeDecision {
+                action: "halted".to_owned(),
+                reason: format!("invited mission {id} is no longer held"),
+                reconciled_expired_lease: state
+                    .tasks
+                    .get(&id)
+                    .filter(|t| t.status.claimable())
+                    .map(|_| id),
+                mission: None,
+                recommendation: None,
+                terminal_reason: self.terminal_reason,
+            });
+        }
         let mut reconciled_expired_lease = None;
         if let Some(prev) = self.active_mission.clone() {
             let still_same = held_entry.is_some_and(|t| t.definition.id == prev.task_id);
@@ -694,12 +740,7 @@ impl SessionState {
                 Some("multiple leases held; reconcile them before resuming the session")
             } else if self.mode == "validate"
                 || !self.task_in_scope(held.definition.raw_files())
-                || !allowed_executions.contains(held.definition.execution.as_str())
-                || !held
-                    .definition
-                    .hardware
-                    .iter()
-                    .all(|tag| capabilities.contains(tag))
+                || !scheduler::can_run(held, &capabilities, allowed_executions)
             {
                 Some("held mission is outside the session scope, role or available execution modes")
             } else {
@@ -1118,7 +1159,7 @@ impl SessionState {
             }
         }
         self.recorded_receipts.extend(receipt.key());
-        self.last_receipt = Some(receipt.clone());
+        self.store_receipt(receipt.clone());
         self.pending_dispatch = None;
         self.push_event(now, "dispatch_settled", format!("{reference}: {outcome}"));
         let settlement = Settlement {
@@ -1128,6 +1169,36 @@ impl SessionState {
         };
         self.last_settlement = Some(settlement.clone());
         Ok(settlement)
+    }
+
+    fn invitation_end(&self) -> Option<TerminationReason> {
+        self.invitation.as_ref()?;
+        let receipt = self.last_receipt.as_ref()?;
+        match (receipt.outcome.as_str(), receipt.action.as_str()) {
+            ("accepted" | "ok", "submit" | "vote" | "release") => {
+                Some(TerminationReason::MissionCompleted)
+            }
+            ("accepted" | "ok", _) => None,
+            _ => Some(TerminationReason::MissionBlocked),
+        }
+    }
+
+    fn finish_invitation(&mut self, reason: TerminationReason) {
+        self.status = if reason == TerminationReason::MissionCompleted {
+            SessionStatus::Completed
+        } else {
+            SessionStatus::Stopped
+        };
+        self.terminal_reason = Some(reason);
+    }
+
+    fn store_receipt(&mut self, receipt: SessionReceipt) {
+        self.last_receipt = Some(receipt);
+        if self.status == SessionStatus::Active
+            && let Some(reason) = self.invitation_end()
+        {
+            self.finish_invitation(reason);
+        }
     }
 
     pub fn check_dispatch_deadline(&self, now: Clock) -> Result<()> {
@@ -1143,6 +1214,10 @@ impl SessionState {
         tool: Option<&str>,
         now: Clock,
     ) -> Result<()> {
+        ensure!(
+            self.invitation.is_none(),
+            "signed sessions require settlement against the GitHub journal"
+        );
         if let Some(url) = destination {
             self.check_destination(url)?;
         }
@@ -1212,7 +1287,7 @@ impl SessionState {
             "{} {} ({})",
             receipt.action, receipt.task_id, receipt.outcome
         );
-        self.last_receipt = Some(receipt);
+        self.store_receipt(receipt);
         self.push_event(now, "receipt_recorded", detail);
         if self
             .max_actions
@@ -1238,7 +1313,12 @@ impl SessionState {
 
     /// Halts the session distinctly on provider quota refusal without releasing active lease state.
     pub fn record_quota_refusal(&mut self, detail: &str, now: Clock) {
-        if self.revoked || self.terminal_reason == Some(TerminationReason::ManualStop) {
+        if self.revoked
+            || matches!(
+                self.status,
+                SessionStatus::Stopped | SessionStatus::Completed
+            )
+        {
             return;
         }
         self.status = SessionStatus::Stopped;

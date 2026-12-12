@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from jsonschema import ValidationError
 
 from forgemesh import commands, config, sandbox, scheduler
 from forgemesh.__main__ import main
@@ -225,7 +226,12 @@ def test_windows_cim_parser_and_resource_validation(tmp_path):
         config.load(tmp_path)
 
     fallback = task("NX-0002", execution="none")
-    (tmp_path / ".forgemesh" / "tasks" / "NX-0002.json").write_text(json.dumps(fallback))
+    path = tmp_path / ".forgemesh" / "tasks" / "NX-0002.json"
+    path.write_text(json.dumps({**fallback, "validation": {"commands": ["pytest"]}}))
+    with pytest.raises(ValidationError) as error:
+        config.load(tmp_path)
+    assert list(error.value.path) == ["validation", "commands"]
+    path.write_text(json.dumps(fallback))
     (tmp_path / ".forgemesh" / "resources.json").write_text(json.dumps({
         "local-bin": "Do you have local-bin?",
     }))

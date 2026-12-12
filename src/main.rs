@@ -436,8 +436,11 @@ enum SessionAction {
         source: Source,
         #[arg(long)]
         reservation: String,
+        /// Recheck an unknown decision every 30 seconds for this long, without resending.
+        #[arg(long, default_value_t = 0)]
+        wait_seconds: u64,
     },
-    /// Record an action receipt and enforce optional budget and destination bounds.
+    /// Record an operator receipt. Signed invitations use settle with the GitHub journal.
     RecordReceipt {
         #[arg(long, default_value = ".forgemesh/session.json")]
         file: PathBuf,
@@ -504,6 +507,10 @@ fn read_journal(source: &Source) -> Result<Vec<Value>> {
 
 fn read_session_journal(source: &Source, session: &session::SessionState) -> Result<Vec<Value>> {
     ensure!(
+        session.invitation.is_none() || source.repo.is_some(),
+        "signed sessions require the GitHub journal (--repo)"
+    );
+    ensure!(
         source
             .repo
             .as_deref()
@@ -515,13 +522,7 @@ fn read_session_journal(source: &Source, session: &session::SessionState) -> Res
 
 fn verify_session_dispatch(source: &Source, session: &session::SessionState) -> Result<()> {
     match &session.invitation {
-        Some(invitation) => {
-            ensure!(
-                source.repo.is_some(),
-                "verified dispatch requires the GitHub journal"
-            );
-            invitation.check(&session.project, &session.repo)
-        }
+        Some(invitation) => invitation.check(&session.project, &session.repo),
         None => {
             ensure!(
                 source.journal.is_some(),
@@ -558,8 +559,8 @@ fn dispatch_session_once(
     Ok(json!({"version":1, "reservation": grant["reservation"], "delivery":delivery}))
 }
 
-fn session_capabilities(provided: Vec<String>) -> HashSet<String> {
-    if provided.is_empty() {
+fn capability_tags(provided: Vec<String>, detect: bool) -> HashSet<String> {
+    if detect && provided.is_empty() {
         core::strings(&capabilities::detect()["tags"])
             .into_iter()
             .map(str::to_owned)
@@ -801,21 +802,7 @@ fn run() -> Result<ExitCode> {
             repo_root,
             commit,
         } => {
-            let detected;
-            let mut tags: HashSet<String> = if !capabilities.is_empty() {
-                capabilities
-                    .into_iter()
-                    .filter(|c| !c.starts_with("resource:"))
-                    .collect()
-            } else if no_execution {
-                HashSet::new()
-            } else {
-                detected = capabilities::detect();
-                core::strings(&detected["tags"])
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect()
-            };
+            let mut tags = capability_tags(capabilities, !no_execution && executions != ["none"]);
             for id in resources {
                 ensure!(
                     config::valid_resource_id(&id),
@@ -835,18 +822,12 @@ fn run() -> Result<ExitCode> {
                 scheduler::allowed_executions(&tags, &executions)
             };
             let state = core::fold(&read_journal(&source)?, Some(now))?;
-            let mut rec = scheduler::recommend_eligible(
+            let mut rec = scheduler::recommend_for(
                 &state,
                 &actor,
                 &tags,
                 &allowed_exec,
                 &now.format("%Y-%m-%d").to_string(),
-                |t| {
-                    !no_execution
-                        || t.raw["validation"]["commands"]
-                            .as_array()
-                            .is_none_or(|c| c.is_empty())
-                },
             );
             if let Some(store_path) = evidence_store {
                 let store = evidence::EvidenceStore::load(&store_path, &evidence_project)?;
@@ -1311,7 +1292,10 @@ fn run() -> Result<ExitCode> {
                 }
                 let events = read_session_journal(&source, &sess)?;
                 let state = core::fold(&events, Some(now))?;
-                let caps = session_capabilities(capabilities);
+                let caps = capability_tags(
+                    capabilities,
+                    sess.invitation.is_none() && executions != ["none"],
+                );
                 let allowed_execs = scheduler::allowed_executions(&caps, &executions);
                 let decision = sess.reconcile_and_plan(
                     &state,
@@ -1351,7 +1335,10 @@ fn run() -> Result<ExitCode> {
                 verify_session_dispatch(&source, &sess)?;
                 let events = read_session_journal(&source, &sess)?;
                 let state = core::fold(&events, Some(now))?;
-                let caps = session_capabilities(capabilities);
+                let caps = capability_tags(
+                    capabilities,
+                    sess.invitation.is_none() && executions != ["none"],
+                );
                 let allowed = scheduler::allowed_executions(&caps, &executions);
                 let request = session::Dispatch {
                     issue,
@@ -1379,18 +1366,33 @@ fn run() -> Result<ExitCode> {
                 file,
                 source,
                 reservation,
+                wait_seconds,
             } => {
-                let _lock = session::SessionState::lock(&file)?;
-                let mut sess = session::SessionState::load(&file)?;
-                ensure!(
-                    sess.invitation.is_none() || source.repo.is_some(),
-                    "verified dispatch requires the GitHub journal"
-                );
-                let events = read_session_journal(&source, &sess)?;
-                let state = core::fold(&events, Some(now))?;
-                let receipt = sess.settle_dispatch(&reservation, &events, &state, now)?;
-                sess.save(&file)?;
-                serde_json::to_value(receipt)?
+                let start = std::time::Instant::now();
+                let wait = Duration::from_secs(wait_seconds);
+                loop {
+                    let lock = session::SessionState::lock(&file)?;
+                    let mut sess = session::SessionState::load(&file)?;
+                    let events = read_session_journal(&source, &sess)?;
+                    let now = Utc::now();
+                    let state = core::fold(&events, Some(now))?;
+                    let receipt = sess.settle_dispatch(&reservation, &events, &state, now)?;
+                    if receipt.state != "unknown" {
+                        sess.save(&file)?;
+                        break serde_json::to_value(receipt)?;
+                    }
+                    let remaining = wait.saturating_sub(start.elapsed());
+                    if remaining.is_zero()
+                        || state.policy.paused
+                        || sess.status != session::SessionStatus::Active
+                        || sess.check_dispatch_deadline(now).is_err()
+                    {
+                        break serde_json::to_value(receipt)?;
+                    }
+                    // Stop and recovery must be able to acquire the session between reads.
+                    drop(lock);
+                    std::thread::sleep(remaining.min(Duration::from_secs(30)));
+                }
             }
             SessionAction::RecordReceipt {
                 file,

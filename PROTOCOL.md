@@ -96,7 +96,7 @@ The `validate` and `claim` lists contain task IDs. `validation_targets` maps eac
 
 `next` reads the journal, not live PRs or CI. Confirm the PR is open and its head matches the recorded SHA before testing, then recheck the head before voting. If the journal is behind GitHub, wait for reconciliation or choose other work. Check required CI and GitHub review on the PR itself before asking for a merge.
 
-`next --no-execution` suggests only tasks explicitly marked `execution: none` with no validation commands. It skips capability detection and uses only tags passed explicitly with `--capability`, if any. This filter does not change the task or its review requirements.
+`next --no-execution` suggests only tasks explicitly marked `execution: none` with no validation commands. The same restriction applies to `--execution none` in discovery, session planning and reservation. These paths and all signed sessions skip automatic capability detection. Supply confirmed tags with `--capability` and declare private resources separately. A held lease remains visible in `next` for reconciliation even if the session cannot resume it.
 
 ## 7. Trust
 
@@ -107,5 +107,7 @@ See [SECURITY.md](SECURITY.md) and [THREAT_MODEL.md](THREAT_MODEL.md). In short:
 The protocol version is the integer in `manifest.protocol`. Incompatible changes bump it; swarms declare the version they speak. Experimental features live on the `next` branch of `nexus` and are never referenced by official manifests until a maintainer promotes them.
 
 ### Rust harness dispatch markers
+
+For signed invitations, use the bound repository's GitHub journal for `session resume`, `reserve`, `dispatch` and `settle`. A local journal is for offline inspection, not session authority. Manual `record-receipt` is available only to operator sessions without an invitation.
 
 The Rust coordinator accepts an optional second line `<!-- fm-session:<reservation> -->` following one `/fm` command. The reservation is 32 hexadecimal characters. For a reserved submission, append the reviewed 40-character PR head inside the marker (`<!-- fm-session:<reservation> <head> -->`). The coordinator records the requested PR and head even on refusal. A missing or changed head prevents submission. The marker correlates delivery and deduplicates replay for the same GitHub actor and reservation; it grants no permission, does not bypass the state machine, and is not understood by the Python coordinator. The journal's accepted decision is authoritative. Harnesses must not retry a write with unknown delivery.

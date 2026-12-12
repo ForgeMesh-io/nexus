@@ -51,6 +51,55 @@ fn journal(dir: &Path, tasks: &[Value], requests: &[Value]) -> String {
 }
 
 #[test]
+fn read_only_session_requires_explicit_capabilities_and_command_free_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("session.json");
+    let file = session.to_str().unwrap();
+    output(&[
+        "session",
+        "start",
+        "--file",
+        file,
+        "--project",
+        "test",
+        "--repo",
+        "acme/test",
+        "--actor",
+        "pat",
+    ]);
+    let mut commands = task("TS-0001", &[]);
+    commands["validation"] = json!({"commands": ["cargo test"]});
+    let os = format!("arch:{}", std::env::consts::ARCH);
+    let tasks = [commands, task("TS-0002", &[&os]), task("TS-0003", &[])];
+    let path = journal(dir.path(), &tasks, &[]);
+    let resume = [
+        "session",
+        "resume",
+        "--file",
+        file,
+        "--journal",
+        &path,
+        "--execution",
+        "none",
+    ];
+    let result = output(&resume);
+    assert_eq!(
+        result["decision"]["recommendation"]["claim"],
+        json!(["TS-0003"])
+    );
+    let confirmed = output(&[resume.as_slice(), &["--capability", &os]].concat());
+    assert_eq!(confirmed["decision"]["mission"]["id"], "TS-0002");
+    journal(
+        dir.path(),
+        &tasks,
+        &[
+            json!({"kind":"claim", "actor":"pat", "task":"TS-0001", "time":forgemesh::core::time(chrono::Utc::now())}),
+        ],
+    );
+    assert_eq!(output(&resume)["decision"]["action"], "halted");
+}
+
+#[test]
 fn resource_availability_is_opt_in_for_claims_and_independent_validation() {
     let dir = tempfile::tempdir().unwrap();
     let file = journal(
@@ -125,7 +174,10 @@ fn onboarding_never_requires_a_private_resource_to_join() {
     assert_eq!(output(&["resources", root]), resources);
     assert!(!run(&["check-config", root]).status.success());
     let mut fallback = task("TS-0002", &[]);
-    fallback["execution"] = json!("none");
+    fallback["validation"] = json!({"commands": ["cargo test"]});
+    fs::write(config.join("tasks/TS-0002.json"), fallback.to_string()).unwrap();
+    assert!(!run(&["check-config", root]).status.success());
+    fallback["validation"] = json!({"commands": []});
     fs::write(config.join("tasks/TS-0002.json"), fallback.to_string()).unwrap();
     assert!(run(&["check-config", root]).status.success());
 

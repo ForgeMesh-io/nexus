@@ -6,6 +6,25 @@ use std::{
     collections::{BTreeMap, HashSet},
 };
 
+pub(crate) fn can_run(
+    task: &Task,
+    capabilities: &HashSet<String>,
+    allowed: &HashSet<String>,
+) -> bool {
+    let mode = task.definition.execution.as_str();
+    // Historical journals may predate the schema rule for read-only tasks.
+    allowed.contains(mode)
+        && (mode != "none"
+            || task.raw["validation"]
+                .get("commands")
+                .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty)))
+        && task
+            .definition
+            .hardware
+            .iter()
+            .all(|tag| capabilities.contains(tag))
+}
+
 pub fn allowed_executions(capabilities: &HashSet<String>, explicit: &[String]) -> HashSet<String> {
     if !explicit.is_empty() {
         return explicit.iter().cloned().collect();
@@ -68,15 +87,7 @@ pub fn recommend_eligible(
         return json!({"mode": "resume", "resume": held.keys().collect::<Vec<_>>(), "tasks": held,
             "claim": [], "validate": [], "paused": false, "validation_queue": queue, "in_review": in_review});
     }
-    let matches = |task: &Task| {
-        eligible(task)
-            && allowed_executions.contains(task.definition.execution.as_str())
-            && task
-                .definition
-                .hardware
-                .iter()
-                .all(|tag| capabilities.contains(tag))
-    };
+    let matches = |task: &Task| eligible(task) && can_run(task, capabilities, allowed_executions);
     let policy = &state.policy;
     let pressure = &policy.validation_pressure;
     let share = if queue <= pressure.low_queue {
