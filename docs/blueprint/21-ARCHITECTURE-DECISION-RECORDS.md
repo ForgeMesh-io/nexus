@@ -4,6 +4,8 @@ All decisions below are **proposed for the blueprint**. Pilot ADRs 001–005 at 
 
 **D8 update — maintainer decision, 2026-11-30:** build the next Nexus client on a separate Rust foundation, with no Python installation required for maintainers or contributors in the new path. Retain the existing repositories and use the existing Python behavior as a compatibility reference. This authorizes developing and testing the replacement, not switching the public registry, publishing a binary or retiring the existing workflow. Verify onboarding and reconnect on a disposable repository before cutover.
 
+**D4/D6 update — maintainer decision, 2026-12-12:** delegate low-risk report integration to a deterministic GitHub workflow under [protected branch rules](../../GOVERNANCE.md#automatic-report-integration). A model cannot authorize a merge, supply its own review or change its own eligibility. Missing checks, stale or disputed evidence and sensitive paths stay outside the delegation. Keep release and registry trust decisions separate.
+
 | ID / problem and constraint | Alternatives / real costs | Choice, consequence and revisit trigger |
 |---|---|---|
 | D1: Who needs a service? A small team may receive one useful offer a month. | Issue template + CI (lowest operations); GitHub-native `/fm` (no daemon; comments arrive before filtering); bounded intake (one host, backups, operator). | Keep first two viable. Opt into private intake **only** where pre-publication rejection or private evidence matters. Revert to templates if matched quality and human time are equivalent. |

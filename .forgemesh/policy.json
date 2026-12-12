@@ -10,7 +10,7 @@
   "required_passes": {"low": 1, "medium": 2, "high": 2, "critical": 3},
   "maintainer_approval_from": "medium",
   "trusted_vote_from": "high",
-  "auto_merge_max_risk": "none",
+  "auto_merge_max_risk": "low",
   "protected_paths": [
     ".forgemesh/**",
     ".github/**",
@@ -23,6 +23,7 @@
     "Cargo.lock",
     ".dockerignore",
     "docker/**",
+    "scripts/**",
     "tests/**",
     "CODEOWNERS",
     "SECURITY.md",

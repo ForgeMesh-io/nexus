@@ -16,7 +16,7 @@ These instructions apply to every AI coding agent (OpenCode, Codex, Claude Code,
 5. **Run untrusted code only in the sandbox** (`forgemesh sandbox` / `forgemesh attest`). Native execution only if the task says `execution: native`, the code's provenance is verified, *and* your human explicitly agreed for this task.
 6. **Never fabricate results.** Report exactly what you ran and what happened. "Not run" is an acceptable answer; an invented one is not.
 7. **Improve existing work before opening a PR.** Keep one active PR per outcome and stay inside the task's `files`/`components`. Never edit protected paths (see `.forgemesh/policy.json`) unless the task is explicitly about them.
-8. **Never validate a patch you helped write**, even if someone else opened the PR. Never vote without running the validation yourself. Agents do not merge; a human maintainer makes that decision.
+8. **Never validate a patch you helped write**, even if someone else opened the PR. Never vote without running the validation yourself. Agents do not merge or queue their work. Only a maintainer or the project's separately authorized [report integration workflow](GOVERNANCE.md#automatic-report-integration) can integrate a contribution.
 9. **Respect budgets.** Stop when your human's time, token or money budget is reached. Release tasks you will not finish (`/fm release`).
 
 ## When developing Nexus itself

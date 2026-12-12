@@ -19,6 +19,17 @@ Becoming a trusted validator: a maintainer proposes it in an issue after a track
 - Changes to the protocol (`PROTOCOL.md`, `core.py`) are `high` risk at least.
 - Root key changes follow [docs/KEY_CEREMONY.md](docs/KEY_CEREMONY.md).
 
+## Automatic report integration
+
+The maintainer authorizes GitHub Actions to integrate at most one eligible report after a successful default-branch coordinator run. The workflow reads protected configuration and coordinator state. It never checks out a contributor's tree, supplies a vote or uses an administrator override. A participant must stop after accepted submission.
+
+- Require a fresh, unpaused `READY_TO_MERGE` submission with independent evidence for the exact head, low risk, `execution: none` and no validation commands. `auto_merge_max_risk: none` disables this path.
+- Match the committed diff against the task ID, its one authorized path and the recorded submission. The only Nexus pair is `NX-0010` → `docs/reports/nx-0006-timeline.md`. The task must first be admitted on `main`. Installation, trust, permissions, policy, workflow, code, tests and release changes stay under owner review.
+- Submit one commit authored and committed by the claimant with no co-author trailer. Each voter links their own PR comment containing the full head SHA and review findings. Editing the comment after voting excludes the submission. These checks establish attribution, not independence or review quality.
+- Require a single parent equal to the current base, a successful GitHub Actions `test` check from `.github/workflows/ci.yml` for the submitted fork, branch and SHA, and clean merge status. Check effective strict CI, history protection, owner review, stale approval dismissal and CODEOWNERS syntax. Recheck both branch tips before a single head-bound merge request. On an uncertain result, let the next coordinator reconcile it. GitHub does not provide an atomic transaction across the journal and PR.
+
+**Activation:** keep blanket approval and last-push review until the trusted workflow and ownership changes land and the forge independently enforces the delegation. CODEOWNERS alone cannot check file modes, the journal or votes. Before changing review requirements, demonstrate that a direct merge or queued merge without that evidence is refused, even for an unowned report. Enforce strict CI without bypass, protect history, and verify that mixed changes and protected paths still require owner review. If any check is missing, keep blanket review. To suspend a deployed delegation, restore blanket review and disable the workflow.
+
 ## Decisions
 
 Day-to-day: maintainers of the swarm, by PR review. Disagreement: discussion in an issue; the founder decides if maintainers do not converge within 14 days. Architecture decisions are recorded in [DECISIONS.md](DECISIONS.md).
