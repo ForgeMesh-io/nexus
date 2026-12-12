@@ -1,0 +1,19 @@
+{
+  "id": "NX-0009",
+  "swarm": "nexus",
+  "title": "Explain how to recover a pending contribution without posting twice",
+  "objective": "Add a short worked example to the installation guide for a first-time contributor who loses the reply to a claim. Use the public session contract and the upstream journal. Distinguish an accepted decision from an unresolved delivery and a refusal.",
+  "type": "documentation",
+  "priority": 1,
+  "risk": "low",
+  "components": ["docs"],
+  "files": ["docs/INSTALL-CLIENT.md"],
+  "hardware": [],
+  "execution": "none",
+  "profile": "research",
+  "acceptance": [
+    "Only docs/INSTALL-CLIENT.md changes. Use fictitious identifiers, no credentials or real session data.",
+    "Show how to find the pending reservation and settle it against the upstream repository after a restart. Never suggest resending an uncertain action or starting a second mission.",
+    "Describe the next safe step for accepted, refused and unknown outcomes. Cite JOIN.md and PROTOCOL.md so an independent reviewer can check the exact diff without running candidate code."
+  ]
+}
