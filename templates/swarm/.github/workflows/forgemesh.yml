@@ -4,8 +4,6 @@ name: forgemesh
 on:
   issue_comment:
     types: [created]
-  pull_request_target:          # metadata only: never checks out or runs PR code
-    types: [closed, synchronize]
   schedule:
     - cron: "*/30 * * * *"      # reconciliation: expiries, lost or cancelled runs
   workflow_dispatch:

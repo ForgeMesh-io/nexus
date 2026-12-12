@@ -379,6 +379,10 @@ fn session_reserves_one_dispatch_and_settles_only_its_coordinator_decision() {
         id,
     ];
     assert_eq!(cli_json(&settle)["state"], "unknown");
+    let mut wait = settle.to_vec();
+    wait.extend(["--wait-seconds", "1"]);
+    assert_eq!(cli_json(&wait)["state"], "unknown");
+    assert!(!cli(&reserve).status.success());
     let legacy = [
         "session",
         "record-receipt",
@@ -418,15 +422,17 @@ fn session_reserves_one_dispatch_and_settles_only_its_coordinator_decision() {
         Utc::now(),
     )
     .unwrap();
-    fs::write(
-        journal,
-        git(
-            &dir.path().join("remote.git"),
-            &["show", "forgemesh-state:journal.jsonl"],
-        ),
-    )
-    .unwrap();
-    assert_eq!(cli_json(&settle)["receipt"]["reference"], "c:2:0");
+    let published = git(
+        &dir.path().join("remote.git"),
+        &["show", "forgemesh-state:journal.jsonl"],
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            fs::write(journal, published).unwrap();
+        });
+        assert_eq!(cli_json(&wait)["receipt"]["reference"], "c:2:0");
+    });
     assert_eq!(cli_json(&settle)["state"], "accepted");
     let status = cli_json(&["session", "status", "--file", session]);
     assert_eq!(status["actions_used"], 1);

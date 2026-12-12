@@ -169,7 +169,7 @@ struct PendingDispatch {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settlement {
     reservation: String,
-    state: String,
+    pub state: String,
     receipt: Option<SessionReceipt>,
 }
 

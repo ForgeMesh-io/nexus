@@ -22,7 +22,11 @@ jobs:
           python-version: "3.12"
       - run: pip install --require-hashes --no-deps -r docker/requirements.lock
       - run: python -m forgemesh check-config .
+      - name: Install Bubblewrap for the mandatory isolation test
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
       - name: Check Rust tooling
+        env:
+          NEXUS_TEST_BWRAP: "1"
         run: |
           rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
           cargo +1.96.0 fmt --all --check

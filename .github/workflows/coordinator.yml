@@ -2,8 +2,8 @@
 # caller workflow (see templates/swarm/.github/workflows/forgemesh.yml).
 #
 # Security notes
-# - Triggered by issue_comment / schedule only: it always runs the code of the
-#   default branch, never code from a pull request.
+# - Read project configuration from the default branch even on manual dispatch.
+#   PR metadata is reconciled on each run; never execute PR code here.
 # - Comment bodies are parsed by a strict grammar and never interpolated into
 #   shell commands (no ${{ github.event.comment.body }} anywhere).
 # - The job token can write issues and the state branch; it has no access to
@@ -42,6 +42,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: swarm
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Check out ForgeMesh tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

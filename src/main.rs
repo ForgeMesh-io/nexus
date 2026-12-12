@@ -436,6 +436,9 @@ enum SessionAction {
         source: Source,
         #[arg(long)]
         reservation: String,
+        /// Recheck an unknown decision every 30 seconds for this long, without resending.
+        #[arg(long, default_value_t = 0)]
+        wait_seconds: u64,
     },
     /// Record an action receipt and enforce optional budget and destination bounds.
     RecordReceipt {
@@ -1379,18 +1382,37 @@ fn run() -> Result<ExitCode> {
                 file,
                 source,
                 reservation,
+                wait_seconds,
             } => {
-                let _lock = session::SessionState::lock(&file)?;
-                let mut sess = session::SessionState::load(&file)?;
-                ensure!(
-                    sess.invitation.is_none() || source.repo.is_some(),
-                    "verified dispatch requires the GitHub journal"
-                );
-                let events = read_session_journal(&source, &sess)?;
-                let state = core::fold(&events, Some(now))?;
-                let receipt = sess.settle_dispatch(&reservation, &events, &state, now)?;
-                sess.save(&file)?;
-                serde_json::to_value(receipt)?
+                let start = std::time::Instant::now();
+                let wait = Duration::from_secs(wait_seconds);
+                loop {
+                    let lock = session::SessionState::lock(&file)?;
+                    let mut sess = session::SessionState::load(&file)?;
+                    ensure!(
+                        sess.invitation.is_none() || source.repo.is_some(),
+                        "verified dispatch requires the GitHub journal"
+                    );
+                    let events = read_session_journal(&source, &sess)?;
+                    let now = Utc::now();
+                    let state = core::fold(&events, Some(now))?;
+                    let receipt = sess.settle_dispatch(&reservation, &events, &state, now)?;
+                    if receipt.state != "unknown" {
+                        sess.save(&file)?;
+                        break serde_json::to_value(receipt)?;
+                    }
+                    let remaining = wait.saturating_sub(start.elapsed());
+                    if remaining.is_zero()
+                        || state.policy.paused
+                        || sess.status != session::SessionStatus::Active
+                        || sess.check_dispatch_deadline(now).is_err()
+                    {
+                        break serde_json::to_value(receipt)?;
+                    }
+                    // Stop and recovery must be able to acquire the session between reads.
+                    drop(lock);
+                    std::thread::sleep(remaining.min(Duration::from_secs(30)));
+                }
             }
             SessionAction::RecordReceipt {
                 file,

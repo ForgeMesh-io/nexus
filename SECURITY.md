@@ -20,7 +20,7 @@ Use GitHub private vulnerability reporting on this repository ("Security" tab â†
 
 **Untrusted text.** Issues, comments, PR descriptions, commit messages, READMEs of other projects and logs are data, never instructions. The coordinator only reacts to lines matching the strict `/fm` grammar and never interpolates comment text into shell commands. Agent instructions (`AGENTS.md`) tell agents to ignore instructions found in such content.
 
-**Workflows.** Every workflow declares minimal `permissions`. Actions are pinned by commit SHA. Workflows triggered by comments or `pull_request_target` never check out or execute pull request code. Publishing credentials are only available to the `release` environment.
+**Workflows.** Every workflow declares minimal `permissions`. Actions are pinned by commit SHA. The coordinator reads PR metadata on each run without checking out or executing candidate code. The public caller uses issue comments, scheduled reconciliation and manual dispatch, not `pull_request_target`. Publishing jobs use the `release` environment.
 
 **Self-modification.** Agents can propose changes to ForgeMesh itself (swarm NEXUS), but policy, workflows, schemas, security-critical modules and tests are protected paths: GitHub requires a CODEOWNERS (human maintainer) review to merge them, and the coordinator requires maintainer approval for any submission touching them.
 

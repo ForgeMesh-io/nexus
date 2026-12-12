@@ -76,6 +76,8 @@ fn init_scaffolds_a_usable_repository_and_a_documentation_task() {
     let workflow = text(&root.join(".github/workflows/forgemesh.yml"));
     assert_eq!(workflow.matches(REF).count(), 2);
     assert!(workflow.contains("rust-coordinator: true"));
+    assert!(!workflow.contains("pull_request_target:"));
+    assert!(workflow.contains("schedule:") && workflow.contains("issue_comment:"));
     assert!(!workflow.contains("__NEXUS_SHA__"));
     let coordinator =
         text(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/coordinator.yml"));
