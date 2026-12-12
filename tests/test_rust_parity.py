@@ -68,9 +68,11 @@ def test_python_and_rust_replay_match_on_status_and_next(tmp_path):
 
 def test_python_and_rust_check_config_and_paused_match(tmp_path):
     binary = _require_rust()
+    task_count = len(list((ROOT / ".forgemesh/tasks").glob("*.json")))
+    assert task_count > 0
     for cmd in ([sys.executable, "-m", "forgemesh", "check-config", "."], [str(binary), "check-config", "."]):
         proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
-        assert "OK: swarm 'nexus', 8 task(s)" in proc.stdout
+        assert proc.stdout.strip() == f"OK: swarm 'nexus', {task_count} task(s)"
 
     journal = tmp_path / "paused.jsonl"
     events = [

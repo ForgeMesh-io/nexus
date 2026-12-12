@@ -1,0 +1,19 @@
+{
+  "id": "NX-0010",
+  "swarm": "nexus",
+  "title": "Reconstruct the first public contribution from its receipts",
+  "objective": "Give future contributors a checkable example of what the public journal proves. Reconstruct NX-0006 from the upstream journal, issue #5 and PR #11, and identify which events cannot establish an unattended session.",
+  "type": "research",
+  "priority": 2,
+  "risk": "low",
+  "components": ["docs"],
+  "files": ["docs/reports/nx-0006-timeline.md"],
+  "hardware": [],
+  "execution": "none",
+  "profile": "research",
+  "acceptance": [
+    "Add only docs/reports/nx-0006-timeline.md as a regular Markdown file in one commit based on current main. Use public records only and do not run candidate code.",
+    "Pin the journal revision and cite the claim, submission, review evidence, vote and merge. Distinguish the submitted head from the merge commit and the GitHub merge time from the later coordinator observation in UTC.",
+    "Explain what the recorded decisions establish and why they cannot prove reviewer independence, zero reminders or human time saved. An independent reviewer must be able to check each statement against the linked public records."
+  ]
+}
