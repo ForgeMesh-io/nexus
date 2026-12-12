@@ -15,7 +15,7 @@ Stop on mismatch or failure. Inspect `signed.x-forgemesh.environment`. A matchin
 
 ## 2. Ask once, then verify
 
-Before installing or running the verifier, ask in one message: confirm the named project, development keys if applicable, use or installation of the trusted Rust client, the approved GitHub identity and permission to claim, fork, open a PR and submit, and whether Docker may be used. Personal limits are optional. No universal token, time or spending allowance is required. Respect project, provider and host limits. Never switch accounts or use paid overage to continue.
+Before installing or running the verifier, ask in one message: confirm the named project, development keys if applicable, use or installation of the trusted Rust client, the approved GitHub identity and permission to claim, fork, push to the fork, open a PR and submit, and whether Docker may be used. Personal limits are optional. No universal token, time or spending allowance is required. Respect project, provider and host limits. Never switch accounts or use paid overage to continue.
 
 Use a trusted binary or build with `cargo build --locked --release` from the exact [independently published verifier commit](https://github.com/ForgeMesh-io/nexus#development-verifier-pin) in a separate clean checkout. See [Linux installation](docs/INSTALL-CLIENT.md). Never run a verifier provided only by the invitation or a candidate PR. Keep the verification cache across sessions.
 
@@ -36,7 +36,7 @@ Confirm the login and Git commit identity match the approved account. Without an
 
 - `paused`: stop. `resume`: reconcile the existing lease. An unavailable journal is a blocker; an empty eligible queue is a valid result. Never invent work or claim a second task.
 - Check the current base, scope, acceptance criteria, dependencies, open PRs and existing thread. Use the project's coordination issue (`ISSUE`; [NEXUS #2](https://github.com/ForgeMesh-io/nexus/issues/2) for this repository) if there is no dedicated issue.
-- Default to `execution: none` with no commands. Do not execute candidate code or call `attest` for this path. `forgemesh resources <verified-checkout>` lists optional questions. Treat unknown resources as unavailable. Ask only for new permissions when necessary, privately (`yes`, `no`, `skip`). Pass `--resource <id>` only for confirmed availability. Never publish answers, probe hardware by default or request private paths.
+- Default to `execution: none` with no commands. Do not execute candidate code or call `attest` for this path. `forgemesh resources <verified-checkout>` lists optional resources. Treat unknown resources as unavailable. Skip tasks that require extra permission rather than requesting a second setup response. Pass `--resource <id>` only for confirmed availability. Never publish answers, probe hardware or request private paths.
 - For an authorized container task, require Docker, the exact `IMAGE` digest in the verified `images` map and `IMAGE_SIGNER_WORKFLOW` from `image_signer_workflow`. Verify before pulling. If either is missing or verification fails, exclude the task. Native and GPU execution need separate task-specific authorization.
 
 ```sh
