@@ -64,7 +64,8 @@ jobs:
         run: |
           rustup toolchain install 1.96.0 --profile minimal
           cargo +1.96.0 test --locked --profile fast
-          cargo +1.96.0 build --locked --release
+          cargo +1.96.0 build --locked --profile fast --bin forgemesh
+          target/fast/forgemesh check-config ../swarm
       - name: Prepare state clone
         env:
           REPO: ${{ github.repository }}
@@ -82,7 +83,7 @@ jobs:
           args=()
           if [ -n "$FULL_SCAN" ]; then args+=(--full-scan); fi
           coordinator=(python -m forgemesh)
-          if [ -n "$RUST_COORDINATOR" ]; then coordinator=(nexus/target/release/forgemesh); fi
+          if [ -n "$RUST_COORDINATOR" ]; then coordinator=(nexus/target/fast/forgemesh); fi
           basic_auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
