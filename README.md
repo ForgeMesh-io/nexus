@@ -37,24 +37,26 @@ No Python is required for the native commands. Build from source:
 
 ```sh
 cargo build --locked --release
-target/release/forgemesh capabilities
-target/release/forgemesh resources [ROOT]
-target/release/forgemesh check-config [ROOT]
-target/release/forgemesh status --journal state/journal.jsonl [--task ID]
-target/release/forgemesh next --journal state/journal.jsonl --actor <login>
+target/release/forgemesh resources .
+target/release/forgemesh check-config .
+target/release/forgemesh status --repo ForgeMesh-io/nexus
+target/release/forgemesh next --repo ForgeMesh-io/nexus --actor guest --no-execution
 cargo test --locked --profile fast
 ```
 
-`--repo OWNER/REPO` fetches the public journal over the network instead of reading
-`--journal`. `sandbox` and `attest` need a local Docker engine.
+`guest` is for discovery only. To inspect a saved journal offline, replace
+`--repo ForgeMesh-io/nexus` with `--journal state/journal.jsonl`.
+`sandbox` and `attest` need a local Docker engine.
 
 ### Scaffold a new repository
 
+Set `PROJECT_DIR` to the target checkout, `LOGIN` to the maintainer's GitHub login and `NEXUS_REF` to the full reviewed coordinator commit.
+
 ```sh
-target/release/forgemesh init <repo> \
+target/release/forgemesh init "${PROJECT_DIR:?}" \
   --swarm example-swarm \
-  --maintainer <github-login> \
-  --nexus-ref <40-character-reviewed-sha> \
+  --maintainer "${LOGIN:?}" \
+  --nexus-ref "${NEXUS_REF:?}" \
   --objective "One line, at most 200 characters"
 ```
 

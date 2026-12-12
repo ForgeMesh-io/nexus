@@ -14,12 +14,12 @@ Creates the production TUF root (2-of-3), the offline `targets` key and the onli
 2. **Generate root keys**: each holder generates their key on their own device (`ykman piv keys generate` or `CryptoSigner.generate_ed25519()` saved encrypted with a passphrase only that holder knows). Export the **public** keys only.
 3. **Generate `targets`** (founder, offline) and **`snapshot`/`timestamp`** (online) keys the same way. The online keys will be stored as secrets of the `registry` repository's `online-keys` environment (restricted to `main`).
 4. **Write `1.root.json`**: root threshold 2, three root keys; one key each for targets, snapshot, timestamp; expiry 1 year; `consistent_snapshot: true`; no `x-forgemesh.environment` field (production).
-5. **Sign**: at least two holders sign `1.root.json` on the air-gapped machine.
+5. **Sign**: sign the same root payload with at least two distinct offline root keys. In single-custodian mode use separate devices. Verify the signature threshold against the exported public keys.
 6. **Delegate swarms**: the founder signs `targets.json` delegating `swarms/<name>/*` to each swarm key (public keys provided by the swarm key holders).
-7. **Compute the anchor**: `sha256sum metadata/1.root.json`. Two people read it aloud and compare.
+7. **Compute the anchor**: `sha256sum metadata/1.root.json`. Compare all 64 characters with a second calculation from the exported file on a separate trusted device. Stop on any mismatch.
 8. **Publish**: copy the metadata (never keys) out on read-only media, commit to `registry`, sign the commit. Update the anchor in: `registry/README.md`, `nexus/SECURITY.md`, the portal data. Announce in a pinned issue.
 9. **Log**: date, participants, device serial numbers (kept private), commit SHAs, anchor. Store the signed log with the root keys.
-10. **Destroy development keys** (`~/.forgemesh-dev-keys`) and the development registry history if desired: production clients will only ever see the new anchor.
+10. **Retire development signing** only after verifying the production anchor, delegated manifests and online renewal. Preserve public history. Clients pinned to the development root must obtain the new anchor independently; this is a new trust domain, not a rotation.
 
 ## Rotation
 

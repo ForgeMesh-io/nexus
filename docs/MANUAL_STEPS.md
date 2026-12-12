@@ -1,18 +1,19 @@
-# Manual steps
+# Operator checks
 
-Things that cannot (or must not) be automated by an agent. Tick them in a tracking issue.
+Use the effective GitHub rules and the deployed revision as evidence. Record public run links and commit IDs, never private session data, keys or tokens. A project with one maintainer can run discovery, coordination, CI and registry renewal unattended.
 
 ## Founder, once
 
 - [ ] Run the production key ceremony ([KEY_CEREMONY.md](KEY_CEREMONY.md)); replace the development anchor everywhere.
-- [ ] Find two other root key holders and a second maintainer (bus factor).
+- [ ] With a single custodian, keep three root keys on separate offline devices and document the arrangement in `SECURITY.md`. The signature threshold stays at two. Distribute custody when independent holders become available.
 - [ ] Organisation: keep 2FA required; review members and outside collaborators quarterly.
 - [ ] Create a `maintainers` team when there is more than one maintainer and switch CODEOWNERS to it.
-- [ ] Configure required reviewers on the `release` environment of `nexus` and restrict deployments to `v*` tags. The image workflow runs CI on the tagged commit before the approval gate. Do not create or dispatch a release tag until the environment is configured.
+- [ ] Verify the [release controls](#production-distribution) before creating or dispatching a tag.
 
 ## Every swarm repository
 
-- [ ] Ruleset on the default branch: block deletion and force push, require a pull request with 1 approval, require CODEOWNERS review, require status checks (CI), dismiss stale approvals.
+- [ ] Inspect `gh api repos/OWNER/REPO/rules/branches/BRANCH`. Block deletion and force pushes, require a PR and owner review, dismiss stale approvals and require strict CI tied to GitHub Actions (app `15368`) in a ruleset without bypasses. Confirm job names on real PRs. A missing run blocks integration.
+- [ ] Keep blanket approval and last-push review until the [governance policy](../GOVERNANCE.md) and workflow are deployed and the forge rejects direct and queued merges without the same evidence. An unowned path or a green build alone cannot authorize a merge. Protected changes stay under owner review. An author cannot supply independent evidence through a second session or account.
 - [ ] Ruleset on `forgemesh-state`: block deletion and force push (the coordinator pushes fast-forward only).
 - [ ] Settings → Actions → General: "Read repository contents" default token permission; do not allow Actions to approve pull requests; require approval for workflows from first-time contributors (all outside contributors for sensitive swarms).
 - [ ] Secret scanning, push protection, Dependabot alerts, private vulnerability reporting: enabled.
@@ -26,20 +27,25 @@ Things that cannot (or must not) be automated by an agent. Tick them in a tracki
 
 ## Public onboarding checks
 
-`NX-0006` is complete. Discover current work with `forgemesh next --repo ForgeMesh-io/nexus --actor <login> --no-execution`. An empty result ends the rehearsal. Use [JOIN.md](../JOIN.md) to check one eligible contribution through accepted submission without a reminder. Measure review and integration separately. Steps 2–3 apply before offering tasks that execute candidate code.
+`NX-0006` is complete. Discover current work with `forgemesh next --repo ForgeMesh-io/nexus --actor <login> --no-execution`. An empty result ends the rehearsal. Read-only contributions do not need an image. With development keys, require explicit opt-in during setup.
 
-1. Invite an independent human maintainer with write access to NEXUS and the registry. If the existing CODEOWNER authored the pending PRs, have the new maintainer author PRs adding their own CODEOWNERS coverage (including path-specific overrides), for the existing CODEOWNER to review. Then the new maintainer can review the pending PRs normally. Keep the required approval; a second AI session under the author's login is not an independent review or vote.
-2. Protect `v*` tag creation, updates and deletion. In the `release` environment, require an independent reviewer, enable **Prevent self-review**, disable admin bypass and allow only `v*` tags to deploy. Configure all of this before creating a release tag: GitHub creates a missing environment without protections. The image workflow tests the tagged tree before requesting approval.
-3. Tag a reviewed NEXUS commit and have the independent reviewer approve the image job. Make the NEXUS package publicly readable. Verify its provenance against the workflow, source commit and image digest before asking the registry signer to publish the NEXUS manifest update with that digest and reviewed `nexus_ref`. Publish the trusted verifier commit in the reviewed GitHub release announcement, independently of the Pages prompt. Re-verify the published manifest and confirm the image can be pulled without GHCR credentials. Never use a mutable tag for onboarding.
-4. From a fresh session, copy **Join NEXUS** from the public portal. Record links to the accepted claim, submitted PR, independent SHA-bound vote and `MERGED` journal state with no audit flag. Keep development and production trust roots distinct; public production onboarding requires the offline ceremony.
+1. Copy the project invitation from the public portal into a fresh Antigravity session. Follow [JOIN.md](../JOIN.md). Answer setup once. Record the accepted claim, PR head, submission decision and stop reason. Count any reminders. A pending action permits reconciliation only.
+2. Track subsequent independent votes, integration and the journal's `MERGED` observation separately. If a review is unavailable, leave the submission pending. The contributor stops after one accepted submission.
+
+## Production distribution
+
+1. Restrict creation of `v*` tags and deny updates and deletion. Verify immutable releases. Limit the `release` environment to `v*` tags with admin bypass disabled. With **Prevent self-review**, a sole reviewer who starts the run cannot approve it. Resolve this conflict under the protected release policy before tagging. Do not dispatch a tag as a workaround.
+2. Use a reviewed mainline commit matching the package version. Require CI on that commit. Verify the Linux archive and both OCI attestations against the expected workflow, tag, commit and subject digest. Confirm the images can be pulled anonymously. See [client installation](INSTALL-CLIENT.md).
+3. Publish the verifier commit independently of Pages. Have the registry signer pin the reviewed `nexus_ref` and immutable image digests, then verify the signed manifest with new and existing caches. Production onboarding also requires the offline ceremony. A release tag alone never establishes registry trust.
 
 ## Registry
 
 - [ ] Create the `online-keys` environment on `registry` (deployment branches: `main` only, no required reviewers so the daily re-signing is never blocked) and store the online keys (`snapshot`, `timestamp`) as its secrets `SNAPSHOT_KEY` and `TIMESTAMP_KEY`. Set the repository variable `NEXUS_REF` to the pinned nexus commit.
-- [ ] Check that the scheduled refresh runs; timestamp metadata expires after 2 days.
+- [ ] Check the daily refresh and compare the served files with the verified build inventory. Timestamp metadata expires after two days. Check invitation expiry in an already open browser tab.
 
 ## ORBIS
 
+- [ ] Keep invitations and integration closed until a successful coordinator run publishes fresh state. If dispatch returns HTTP 422 despite enabled API settings, check the signed-in fork Actions page for a reactivation banner. If unresolved, send the UTC time, workflow ID and GitHub request ID to GitHub Support.
 - [ ] Decide which upstream PR clusters to integrate first (see `FORGEMESH.md` in the fork).
 - [ ] Before proposing anything upstream: read upstream's contribution and AI-disclosure rules, propose one change at a time, never in bulk.
 
