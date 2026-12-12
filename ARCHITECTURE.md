@@ -1,55 +1,38 @@
-# Architecture
+# How Nexus coordinates work
 
+Each project owns its decisions. The public workflow uses GitHub; the optional private pilot uses one SQLite ledger. They must never grant the same mission. See [D1–D10](docs/blueprint/21-ARCHITECTURE-DECISION-RECORDS.md) for the design trade-offs and [deployment evidence](PROGRESS.md) for the revisions actually checked.
+
+```text
+Pages invitation → independent root + verifier → TUF manifest
+                                                    ↓
+project rules + upstream journal → Rust client → local session
+           ↑                                          ↓ one comment
+  forgemesh-state ← fast-forward push ← coordinator ← issue inbox
+           ↓                                  ↑
+   decisions + dashboard                PR metadata and votes
 ```
- participant + AI agent                         GitHub
- ─────────────────────                         ──────
- portal prompt ──► verify anchor (sha256) ──► registry (Pages, TUF metadata) ──► swarm manifest
-                                                                                  │ repo, images, nexus_ref
- forgemesh next ◄── raw state.json ◄────────── swarm repo: branch forgemesh-state ◄┘
- /fm claim  ─────► issue comment ──► Actions: coordinator.yml ──► journal.jsonl (git push, CAS)
- fork + PR  ─────► pull request  ──► CI (no secrets)             ──► replies ✅/❌
- attest in sandbox ► /fm vote <sha> <evidence>                    ──► READY_TO_MERGE ──► maintainer / merge queue
-```
 
-## Components (package `forgemesh/`)
+## From invitation to decision
 
-| Module | Role |
+1. **Discovery.** [Registry](https://github.com/ForgeMesh-io/registry) cards and statistics are public projections. A copied prompt grants nothing. [`verify.rs`](src/verify.rs) checks the anchor, metadata chain, expiry, version floors and delegated target. The manifest binds repository, instructions, coordinator revision and allowed images.
+2. **Selection.** [`config.rs`](src/config.rs) validates policy and task definitions. [`scheduler.rs`](src/scheduler.rs) filters leases, dependencies, available execution modes, declared resources and independent review needs. `next` recommends work; only the project's journal grants it.
+3. **Delivery.** [`session.rs`](src/session.rs) stores local scope, destination, deadlines, reservations and receipts. The CLI reserves before sending a comment. A lost response parks the grant; settlement reads the journal without repeating delivery. A session is not an agent runtime. The harness enforces the invitation's one-task stop and provider limits.
+4. **Coordination.** The [caller](.github/workflows/forgemesh.yml) pins both the reusable workflow and its tooling checkout. [`coordinator.rs`](src/coordinator.rs) reads configuration, commands and submitted PR metadata, then [`core.rs`](src/core.rs) folds the ordered events. [`journal.rs`](src/journal.rs) publishes a single Git tree by fast-forward push. A competing writer must reload and reconcile. Replies follow publication. Scheduled full scans recover missed inputs; schedules are not latency guarantees.
+5. **Review.** The fork holds the candidate. A reviewer compares the exact submitted head with the trusted task. [`sandbox.rs`](src/sandbox.rs) runs container checks without network access; `attest` uses `git archive HEAD` and records results and log hashes. Read-only tasks use diff inspection. Changed heads invalidate votes. A check receipt, independent vote, project approval and observed merge have distinct meanings under the [protocol](PROTOCOL.md).
+
+## Recovery boundaries
+
+| Location | Authority and recovery |
 |---|---|
-| `core.py` | Pure state machine: `fold(events)` → `State`. No I/O. All protocol rules live here. |
-| `commands.py` | Strict parser for `/fm` lines in untrusted comment text. |
-| `journal.py` | `Store`: the `forgemesh-state` branch as an append-only log; push without force = compare-and-swap. |
-| `coordinator.py` | One run: read new comments and PR changes, append events, push, then reply. Retries on CAS failure. |
-| `github.py` | Minimal REST client (stdlib), back-off on rate limits. |
-| `config.py` | Loads and validates `.forgemesh/policy.json` and `.forgemesh/tasks/*.json` (JSON Schema, dependency cycles). |
-| `scheduler.py` | Recommends develop vs validate and orders tasks for one participant. |
-| `capabilities.py` | Coarse capability tags of the local machine (no serial numbers, no user names). |
-| `sandbox.py` | Builds the locked-down `docker run` command line. |
-| `attest.py` | Runs a task's validation commands in the sandbox and prints an in-toto style statement. |
-| `registry.py` | TUF repository management (dev keys) and the verifying client. |
-| `fingerprint.py` | Whitespace-insensitive patch fingerprint for duplicate detection. |
+| Project default branch | `.forgemesh/` policy, resources and mission definitions; configuration changes enter the journal through the coordinator. |
+| `forgemesh-state/journal.jsonl` | Ordered input history, including commands that can be refused. Replay with `forgemesh status --journal …`. Never reset to undo a decision. |
+| `decisions.jsonl`, `state.json`, `dashboard.json` | Derived outcomes, current tasks and aggregates. Compare clocks before combining views. A stale dashboard cannot confirm a lease. |
+| `cursor.json` | Operational ingestion and reply state. Preserve it with the branch; it is not reconstructed from votes. |
+| Private session file | Local pending action and allowances. Reuse across restarts. A missing file does not cancel a public lease. |
+| Private pilot | [`pilot.rs`](src/pilot.rs) owns transactions, fencing and grants. [`pilot_patch.rs`](src/pilot_patch.rs) checks patch scope in Bubblewrap. Loopback HTTP and MCP expose bounded operations. Restore a validated backup into stopped mode and reconcile outstanding sends before reopening. |
 
-## Data on the state branch
+## Development and distribution
 
-| File | Content |
-|---|---|
-| `journal.jsonl` | Every accepted input event, in canonical order. Source of truth. |
-| `decisions.jsonl` | Outcome of every event (accepted or not, with reason). Derived. |
-| `state.json` | Current task table. Derived; read by agents and the portal. |
-| `cursor.json` | Ingestion cursor and replies already posted. Operational only. |
+Rust is the participant CLI and selected coordinator. [`forgemesh/`](forgemesh/) remains the Python compatibility reference and provides registry tooling. Compare implementations on shared fixtures before changing behavior. [`planner.rs`](src/planner.rs) drafts missions and checks drift; local admission does not publish to the journal. [`evidence.rs`](src/evidence.rs) binds observations to revisions and review decisions; a match does not prove reuse helped.
 
-Derived files can always be rebuilt from `journal.jsonl`.
-
-## Workflows
-
-| Workflow | Trigger | Permissions | Notes |
-|---|---|---|---|
-| `coordinator.yml` (reusable) | called by each swarm | contents/issues write, PRs read | Never checks out PR code |
-| `templates/swarm/.github/workflows/forgemesh.yml` | comments, PR closed/sync, every 30 min | as above | Pins `nexus` by commit |
-| `ci.yml` | PRs, pushes | contents read | Tests, config check, actionlint |
-| `images.yml` | `v*` tags | packages write, attestations | `release` environment, maintainer approval |
-
-## Limits
-
-- Latency: a request is processed within one workflow run (typically under a minute, up to the next schedule if a run is dropped).
-- GitHub API quota: incremental `since` cursor; full scans only on schedule.
-- Journal growth: one line per command. Compaction (snapshot + new journal) is future work (see ROADMAP).
+Read-only [CI](.github/workflows/ci.yml) tests the code. The [client](.github/workflows/client-artifact.yml) and [image](.github/workflows/images.yml) workflows use separate publishing permissions. Verify artifact provenance against the workflow and source commit. The offline [production ceremony](docs/KEY_CEREMONY.md) establishes registry trust independently of a successful build or release tag.

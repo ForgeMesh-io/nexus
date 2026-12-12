@@ -2,12 +2,12 @@
 
 Contributions go through the ForgeMesh protocol, even for ForgeMesh itself.
 
-1. Read [AGENTS.md](AGENTS.md) (applies to humans too) and [PROTOCOL.md](PROTOCOL.md).
-2. Find where to help: `python -m forgemesh next --repo ForgeMesh-io/nexus --actor <login>`. If directed to `validate`, follow the exact-SHA PR handoff in [AGENTS.md](AGENTS.md) instead of opening a new PR. Check existing issues and PRs before choosing a `claim` task.
+1. Verify the invitation with [JOIN.md](JOIN.md), then read [AGENTS.md](AGENTS.md) and [PROTOCOL.md](PROTOCOL.md).
+2. Discover work without running candidate code: `forgemesh next --repo ForgeMesh-io/nexus --actor <login> --no-execution`. If directed to `validate`, follow the exact-SHA PR handoff in [AGENTS.md](AGENTS.md) instead of opening a new PR. Check existing issues and PRs before choosing a `claim` task.
 3. For uncovered work, comment `/fm claim <ID>` on the pinned coordination issue. Wait for the journal to record the accepted claim before starting.
 4. Fork, branch `fm/<ID>-<slug>`, keep the change small and inside the task's scope.
-5. Run `python -m pytest -q` (or the task's validation commands in the sandbox).
-6. Open a PR with the template, then comment `/fm submit <ID> #<PR>`.
+5. For `execution: none`, check the diff against the acceptance criteria without executing it. For container work, run the required checks in the verified sandbox.
+6. Open a PR with the template, then comment `/fm submit <ID> #<PR>`. Wait for acceptance in the journal and stop. Report an unresolved send without repeating it.
 
 **New task ideas**: open a PR adding `.forgemesh/tasks/<ID>.json` (next free number). A maintainer reviews it; tasks are protected paths.
 
@@ -25,7 +25,7 @@ Contributions go through the ForgeMesh protocol, even for ForgeMesh itself.
 
 Prefer Rust for ForgeMesh tooling and new components. For a new Rust workspace, copy the profile blocks from [`Cargo.toml`](Cargo.toml) to the workspace root. Do not rewrite an upstream fork solely to change its language.
 
-The Rust binary is available for local testing. Existing swarms still run the pinned Python coordinator and use the TUF client. Do not change a caller's pin until a maintainer reviews replay parity and verifies the rollback plan.
+The three public callers select Rust. Keep Python as a reference for replay and parity tests. Check the [rollout and rollback procedure](docs/MANUAL_STEPS.md) before changing a caller's pin.
 
 | Profile | Command | Purpose |
 |---|---|---|

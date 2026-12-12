@@ -19,14 +19,14 @@ Things that cannot (or must not) be automated by an agent. Tick them in a tracki
 - [ ] Create and pin the "ForgeMesh coordination" issue.
 - [ ] Confirm that the generated `.github/workflows/forgemesh.yml` pins both `uses` and `nexus-ref` to the same reviewed commit. For the Rust path, confirm `rust-coordinator: true`.
 
-## Rust coordinator pilot
+## Rust coordinator rollout
 
-- After reviewing the migration and its CI, pin both the reusable workflow and its `nexus-ref` to the same reviewed NEXUS commit. Set `rust-coordinator: true` on one swarm only. Verify the first run, including task decisions and replies, before changing another caller.
+- All three public callers select Rust. Roll out a new revision one project at a time. Match the reusable workflow, `nexus-ref`, signed manifest and Pages tooling revision. Verify the first run, including task decisions and replies, before changing another caller.
 - To roll back, remove `rust-coordinator: true` or restore the previous caller pins. Keep the `forgemesh-state` branch intact. The Python coordinator can replay the Rust journal; do not rewind it to undo a config or task decision.
 
-## First NEXUS contribution
+## Public onboarding checks
 
-The read-only `NX-0006` pilot does not need an image. An outside contributor can author the PR, another participant can validate it, and the current human CODEOWNER can review and merge if they did not help write the patch. Step 1 is required when the current CODEOWNER is the author or is otherwise ineligible. Steps 2–3 are required before offering tasks that execute candidate code.
+`NX-0006` is complete. Discover current work with `forgemesh next --repo ForgeMesh-io/nexus --actor <login> --no-execution`. An empty result ends the rehearsal. Use [JOIN.md](../JOIN.md) to check one eligible contribution through accepted submission without a reminder. Measure review and integration separately. Steps 2–3 apply before offering tasks that execute candidate code.
 
 1. Invite an independent human maintainer with write access to NEXUS and the registry. If the existing CODEOWNER authored the pending PRs, have the new maintainer author PRs adding their own CODEOWNERS coverage (including path-specific overrides), for the existing CODEOWNER to review. Then the new maintainer can review the pending PRs normally. Keep the required approval; a second AI session under the author's login is not an independent review or vote.
 2. Protect `v*` tag creation, updates and deletion. In the `release` environment, require an independent reviewer, enable **Prevent self-review**, disable admin bypass and allow only `v*` tags to deploy. Configure all of this before creating a release tag: GitHub creates a missing environment without protections. The image workflow tests the tagged tree before requesting approval.
