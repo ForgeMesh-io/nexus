@@ -1144,6 +1144,40 @@ fn disposable_repo_end_to_end_walkthrough_via_cli() {
     )
     .unwrap();
     update_journal();
+    // The same coordinator receipt closes a signed invitation even with another task available.
+    let mut invited = SessionState::load(&session_file).unwrap();
+    invited.invitation = Some(forgemesh::session::Invitation {
+        registry: "https://example.org".into(),
+        anchor: ANCHOR.into(),
+        cache: tuf_cache.clone(),
+    });
+    let events = forgemesh::journal::parse(&fs::read_to_string(&journal_file).unwrap()).unwrap();
+    let state = fold(&events, Some(Utc::now())).unwrap();
+    invited
+        .settle_dispatch(
+            granted["reservation"].as_str().unwrap(),
+            &events,
+            &state,
+            Utc::now(),
+        )
+        .unwrap();
+    let saved = root.join("invited.json");
+    invited.save(&saved).unwrap();
+    let mut invited = SessionState::load(&saved).unwrap();
+    assert_eq!(invited.status, SessionStatus::Completed);
+    let caps = HashSet::from(["read".into()]);
+    let plan = invited
+        .reconcile_and_plan(
+            &state,
+            &caps,
+            &allowed_executions(&caps, &[]),
+            false,
+            true,
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(plan.action, "halted");
+    assert!(plan.mission.is_none());
     assert_eq!(settle(&granted)["state"], "accepted");
 
     let next_in_session = cli_json(&[

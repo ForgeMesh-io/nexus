@@ -27,6 +27,7 @@ pub enum SessionStatus {
 #[serde(rename_all = "snake_case")]
 pub enum TerminationReason {
     ManualStop,
+    MissionCompleted,
     ShortLimitReached,
     ProviderQuotaRefused,
     Revoked,
@@ -580,6 +581,19 @@ impl SessionState {
             }
         }
 
+        if self.invitation_completed() {
+            self.status = SessionStatus::Completed;
+            self.terminal_reason = Some(TerminationReason::MissionCompleted);
+            return Ok(ResumeDecision {
+                action: "halted".to_owned(),
+                reason: "the invitation's single mission is complete".to_owned(),
+                reconciled_expired_lease: None,
+                mission: None,
+                recommendation: None,
+                terminal_reason: self.terminal_reason,
+            });
+        }
+
         if self.deadline_reached(now) {
             self.status = SessionStatus::Completed;
             self.terminal_reason = Some(TerminationReason::ShortLimitReached);
@@ -1118,7 +1132,7 @@ impl SessionState {
             }
         }
         self.recorded_receipts.extend(receipt.key());
-        self.last_receipt = Some(receipt.clone());
+        self.store_receipt(receipt.clone());
         self.pending_dispatch = None;
         self.push_event(now, "dispatch_settled", format!("{reference}: {outcome}"));
         let settlement = Settlement {
@@ -1128,6 +1142,22 @@ impl SessionState {
         };
         self.last_settlement = Some(settlement.clone());
         Ok(settlement)
+    }
+
+    fn invitation_completed(&self) -> bool {
+        self.invitation.is_some()
+            && self.last_receipt.as_ref().is_some_and(|receipt| {
+                matches!(receipt.action.as_str(), "submit" | "vote" | "release")
+                    && matches!(receipt.outcome.as_str(), "accepted" | "ok")
+            })
+    }
+
+    fn store_receipt(&mut self, receipt: SessionReceipt) {
+        self.last_receipt = Some(receipt);
+        if self.status == SessionStatus::Active && self.invitation_completed() {
+            self.status = SessionStatus::Completed;
+            self.terminal_reason = Some(TerminationReason::MissionCompleted);
+        }
     }
 
     pub fn check_dispatch_deadline(&self, now: Clock) -> Result<()> {
@@ -1212,7 +1242,7 @@ impl SessionState {
             "{} {} ({})",
             receipt.action, receipt.task_id, receipt.outcome
         );
-        self.last_receipt = Some(receipt);
+        self.store_receipt(receipt);
         self.push_event(now, "receipt_recorded", detail);
         if self
             .max_actions
