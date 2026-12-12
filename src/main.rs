@@ -559,8 +559,8 @@ fn dispatch_session_once(
     Ok(json!({"version":1, "reservation": grant["reservation"], "delivery":delivery}))
 }
 
-fn session_capabilities(provided: Vec<String>) -> HashSet<String> {
-    if provided.is_empty() {
+fn capability_tags(provided: Vec<String>, detect: bool) -> HashSet<String> {
+    if detect && provided.is_empty() {
         core::strings(&capabilities::detect()["tags"])
             .into_iter()
             .map(str::to_owned)
@@ -802,21 +802,7 @@ fn run() -> Result<ExitCode> {
             repo_root,
             commit,
         } => {
-            let detected;
-            let mut tags: HashSet<String> = if !capabilities.is_empty() {
-                capabilities
-                    .into_iter()
-                    .filter(|c| !c.starts_with("resource:"))
-                    .collect()
-            } else if no_execution {
-                HashSet::new()
-            } else {
-                detected = capabilities::detect();
-                core::strings(&detected["tags"])
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect()
-            };
+            let mut tags = capability_tags(capabilities, !no_execution && executions != ["none"]);
             for id in resources {
                 ensure!(
                     config::valid_resource_id(&id),
@@ -836,18 +822,12 @@ fn run() -> Result<ExitCode> {
                 scheduler::allowed_executions(&tags, &executions)
             };
             let state = core::fold(&read_journal(&source)?, Some(now))?;
-            let mut rec = scheduler::recommend_eligible(
+            let mut rec = scheduler::recommend_for(
                 &state,
                 &actor,
                 &tags,
                 &allowed_exec,
                 &now.format("%Y-%m-%d").to_string(),
-                |t| {
-                    !no_execution
-                        || t.raw["validation"]["commands"]
-                            .as_array()
-                            .is_none_or(|c| c.is_empty())
-                },
             );
             if let Some(store_path) = evidence_store {
                 let store = evidence::EvidenceStore::load(&store_path, &evidence_project)?;
@@ -1312,7 +1292,10 @@ fn run() -> Result<ExitCode> {
                 }
                 let events = read_session_journal(&source, &sess)?;
                 let state = core::fold(&events, Some(now))?;
-                let caps = session_capabilities(capabilities);
+                let caps = capability_tags(
+                    capabilities,
+                    sess.invitation.is_none() && executions != ["none"],
+                );
                 let allowed_execs = scheduler::allowed_executions(&caps, &executions);
                 let decision = sess.reconcile_and_plan(
                     &state,
@@ -1352,7 +1335,10 @@ fn run() -> Result<ExitCode> {
                 verify_session_dispatch(&source, &sess)?;
                 let events = read_session_journal(&source, &sess)?;
                 let state = core::fold(&events, Some(now))?;
-                let caps = session_capabilities(capabilities);
+                let caps = capability_tags(
+                    capabilities,
+                    sess.invitation.is_none() && executions != ["none"],
+                );
                 let allowed = scheduler::allowed_executions(&caps, &executions);
                 let request = session::Dispatch {
                     issue,

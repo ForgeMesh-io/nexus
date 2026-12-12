@@ -96,7 +96,7 @@ The `validate` and `claim` lists contain task IDs. `validation_targets` maps eac
 
 `next` reads the journal, not live PRs or CI. Confirm the PR is open and its head matches the recorded SHA before testing, then recheck the head before voting. If the journal is behind GitHub, wait for reconciliation or choose other work. Check required CI and GitHub review on the PR itself before asking for a merge.
 
-`next --no-execution` suggests only tasks explicitly marked `execution: none` with no validation commands. It skips capability detection and uses only tags passed explicitly with `--capability`, if any. This filter does not change the task or its review requirements.
+`next --no-execution` suggests only tasks explicitly marked `execution: none` with no validation commands. The same restriction applies to `--execution none` in discovery, session planning and reservation. These paths and all signed sessions skip automatic capability detection. Supply confirmed tags with `--capability` and declare private resources separately. A held lease remains visible in `next` for reconciliation even if the session cannot resume it.
 
 ## 7. Trust
 

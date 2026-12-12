@@ -740,12 +740,7 @@ impl SessionState {
                 Some("multiple leases held; reconcile them before resuming the session")
             } else if self.mode == "validate"
                 || !self.task_in_scope(held.definition.raw_files())
-                || !allowed_executions.contains(held.definition.execution.as_str())
-                || !held
-                    .definition
-                    .hardware
-                    .iter()
-                    .all(|tag| capabilities.contains(tag))
+                || !scheduler::can_run(held, &capabilities, allowed_executions)
             {
                 Some("held mission is outside the session scope, role or available execution modes")
             } else {
