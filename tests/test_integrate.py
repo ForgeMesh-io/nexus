@@ -22,13 +22,16 @@ def case():
         state=dict(version=1, clock='2026-12-12T09:59:00Z', paused=False),
         task=dict(id='VIE-0014', status='READY_TO_MERGE', claimant='alice',
                   submission=dict(author='alice', pr=7, head_sha=HEAD, violations=[], files=[PATH]),
-                  votes={'bob': dict(sha=HEAD, verdict='pass', evidence='https://example.org/review')}),
+                  votes={'bob': dict(sha=HEAD, verdict='pass', at='2026-12-12T09:55:00Z',
+                                     evidence=f'https://github.com/{REPO}/pull/7#issuecomment-81')}),
         definition=dict(id='VIE-0014', swarm='vie', type='research', risk='low', execution='none', files=[PATH]),
         pr=dict(number=7, state='open', draft=False, mergeable=True, mergeable_state='clean', auto_merge=None,
                 changed_files=1, user={'login': 'alice'}, head={'sha': HEAD}, base={'ref': 'main', 'sha': BASE}),
         files=[dict(filename=PATH, status='added', sha='c' * 40)],
         checks=dict(total_count=1, check_runs=[dict(name='Build and test (Windows, no GPU)', app={'id': 15368},
-                                                   status='completed', conclusion='success', head_sha=HEAD)]),
+                                                   status='completed', conclusion='success', head_sha=HEAD,
+                                                   check_suite={'id': 42}, id=9,
+                                                   details_url=f'https://github.com/{REPO}/actions/runs/8/job/9')]),
     )
 
 
@@ -84,20 +87,35 @@ def test_nexus_only_integrates_reports_and_rejects_mixed_changes(case):
         case['files'].pop()
 
 
-@pytest.mark.parametrize('stop', ['base', 'journal', 'tree', 'mode', 'behind', 'none'])
+@pytest.mark.parametrize('stop', ['base', 'journal', 'tree', 'mode', 'behind', 'wrong-pr', 'wrong-actor',
+                                  'old-head', 'edited', 'external', 'wrong-ci', 'wrong-suite', 'coauthor',
+                                  'partial-history', 'unattributed', 'none'])
 def test_integration_only_sends_one_exact_head_after_rechecking_both_refs(case, monkeypatch, stop):
     monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
     monkeypatch.setenv('GITHUB_SHA', BASE)
     monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
     rev = 'd' * 40
+    vote = case['task']['votes']['bob']
+    if stop == 'external':
+        vote['evidence'] = 'https://example.org/pull/7#issuecomment-81'
     case['state'].update(clock=datetime.now(timezone.utc).isoformat(), tasks={'VIE-0014': case['task']})
     responses = {
         f'contents/.forgemesh/policy.json?ref={BASE}': case['policy'],
         'git/ref/heads/forgemesh-state': {'object': {'sha': rev}},
         f'contents/state.json?ref={rev}': case['state'],
         f'contents/.forgemesh/tasks/VIE-0014.json?ref={BASE}': case['definition'],
-        f'compare/{BASE}...{HEAD}?per_page=1': {'status': 'diverged' if stop == 'behind' else 'ahead',
-                                                 'files': case['files']},
+        f'compare/{BASE}...{HEAD}?per_page=1': {
+            'status': 'diverged' if stop == 'behind' else 'ahead', 'files': case['files'],
+            'total_commits': 2 if stop == 'partial-history' else 1,
+            'commits': [dict(author=None if stop == 'unattributed' else {'login': 'alice'}, committer={'login': 'alice'},
+                             commit={'message': 'Report\n\nCo-authored-by: Bob' if stop == 'coauthor' else 'Report'})]},
+        'issues/comments/81': dict(user={'login': 'mallory' if stop == 'wrong-actor' else 'bob'},
+                                   html_url=vote['evidence'].replace('/7#', '/8#') if stop == 'wrong-pr' else vote['evidence'],
+                                   body='Reviewed ' + (BASE if stop == 'old-head' else HEAD),
+                                   updated_at='2026-12-12T09:56:00Z' if stop == 'edited' else '2026-12-12T09:54:00Z'),
+        'actions/runs/8': dict(path='.github/workflows/other.yml' if stop == 'wrong-ci' else '.github/workflows/ci.yml',
+                               event='pull_request', head_sha=HEAD, check_suite_id=7 if stop == 'wrong-suite' else 42,
+                               conclusion='success'),
         f'commits/{HEAD}/check-runs?per_page=100': case['checks'],
         'pulls/7': case['pr'],
         f'git/trees/{HEAD}?recursive=1': {'truncated': stop == 'tree', 'tree': [

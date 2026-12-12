@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 5
     concurrency: report-integration
     permissions:
+      actions: read
       contents: write
       pull-requests: read
       checks: read

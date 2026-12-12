@@ -55,6 +55,41 @@ def eligible(*, repo, base, now, policy, state, task, definition, pr, files, che
             and required[0]['status'] == 'completed' and required[0]['conclusion'] == 'success')
 
 
+def verified_sources(api, repo, task, comparison, checks):
+    sub = task['submission']
+    head = sub['head_sha']
+    # A net single-file diff can hide unrelated changes in earlier commits.
+    if comparison['total_commits'] != 1 or len(comparison['commits']) != 1:
+        return False
+    commit = comparison['commits'][0]
+    if (any((commit[role] or {}).get('login', '').lower() != sub['author'].lower()
+            for role in ('author', 'committer'))
+            or re.search(r'(?im)^\s*co-authored-by\s*:', commit['commit']['message'])):
+        return False
+
+    url = f'https://github.com/{repo}'
+    check = next(r for r in checks['check_runs'] if r['name'] == PROJECTS[repo][0])
+    match = re.fullmatch(rf"{url}/actions/runs/([0-9]+)/job/{check['id']}", check['details_url'])
+    if not match:
+        return False
+    run = api(f'actions/runs/{match[1]}')
+    if (run['path'] != '.github/workflows/ci.yml' or run['event'] != 'pull_request'
+            or run['head_sha'] != head or run['check_suite_id'] != check['check_suite']['id']
+            or run['conclusion'] != 'success'):
+        return False
+
+    for login, vote in task['votes'].items():
+        match = re.fullmatch(rf"{url}/pull/{sub['pr']}#issuecomment-([0-9]+)", vote['evidence'])
+        if not match:
+            return False
+        comment = api(f'issues/comments/{match[1]}')
+        if (comment['html_url'] != vote['evidence'] or comment['user']['login'].lower() != login.lower()
+                or not re.search(rf'\b{head}\b', comment['body'])
+                or datetime.fromisoformat(comment['updated_at']) > datetime.fromisoformat(vote['at'])):
+            return False
+    return True
+
+
 def main():
     repo, base = os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_SHA']
     if repo not in PROJECTS or os.environ['GITHUB_REF'] != 'refs/heads/main':
@@ -85,7 +120,8 @@ def main():
         checks = api(f'commits/{head}/check-runs?per_page=100')
         pr = api(path)
         if not eligible(repo=repo, base=base, now=datetime.now(timezone.utc), policy=policy, state=state,
-                        task=task, definition=definition, pr=pr, files=files, checks=checks):
+                        task=task, definition=definition, pr=pr, files=files, checks=checks) or not verified_sources(
+                            api, repo, task, comparison, checks):
             print(f'{tid}: outside automatic integration policy')
             continue
         # A filename ending in .md can still be a symlink, executable or submodule.
