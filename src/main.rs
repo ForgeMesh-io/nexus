@@ -440,7 +440,7 @@ enum SessionAction {
         #[arg(long, default_value_t = 0)]
         wait_seconds: u64,
     },
-    /// Record an action receipt and enforce optional budget and destination bounds.
+    /// Record an operator receipt. Signed invitations use settle with the GitHub journal.
     RecordReceipt {
         #[arg(long, default_value = ".forgemesh/session.json")]
         file: PathBuf,
@@ -507,6 +507,10 @@ fn read_journal(source: &Source) -> Result<Vec<Value>> {
 
 fn read_session_journal(source: &Source, session: &session::SessionState) -> Result<Vec<Value>> {
     ensure!(
+        session.invitation.is_none() || source.repo.is_some(),
+        "signed sessions require the GitHub journal (--repo)"
+    );
+    ensure!(
         source
             .repo
             .as_deref()
@@ -518,13 +522,7 @@ fn read_session_journal(source: &Source, session: &session::SessionState) -> Res
 
 fn verify_session_dispatch(source: &Source, session: &session::SessionState) -> Result<()> {
     match &session.invitation {
-        Some(invitation) => {
-            ensure!(
-                source.repo.is_some(),
-                "verified dispatch requires the GitHub journal"
-            );
-            invitation.check(&session.project, &session.repo)
-        }
+        Some(invitation) => invitation.check(&session.project, &session.repo),
         None => {
             ensure!(
                 source.journal.is_some(),
@@ -1389,10 +1387,6 @@ fn run() -> Result<ExitCode> {
                 loop {
                     let lock = session::SessionState::lock(&file)?;
                     let mut sess = session::SessionState::load(&file)?;
-                    ensure!(
-                        sess.invitation.is_none() || source.repo.is_some(),
-                        "verified dispatch requires the GitHub journal"
-                    );
                     let events = read_session_journal(&source, &sess)?;
                     let now = Utc::now();
                     let state = core::fold(&events, Some(now))?;

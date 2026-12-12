@@ -1219,6 +1219,10 @@ impl SessionState {
         tool: Option<&str>,
         now: Clock,
     ) -> Result<()> {
+        ensure!(
+            self.invitation.is_none(),
+            "signed sessions require settlement against the GitHub journal"
+        );
         if let Some(url) = destination {
             self.check_destination(url)?;
         }

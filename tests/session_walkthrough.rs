@@ -476,6 +476,41 @@ fn session_start_binds_the_selected_repository_to_the_signed_invitation() {
     assert_eq!(verified["invitation"]["anchor"], ANCHOR);
     assert_eq!(verified["repo"], "FRGMesh/nexus-join-rehearsal-wrgegoil");
     assert_eq!(verified["max_actions"], Value::Null);
+
+    let before = fs::read(&file).unwrap();
+    let file = file.to_str().unwrap();
+    let local = dir.path().join("local.jsonl");
+    let at = forgemesh::core::time(Utc::now());
+    let policy = json!({"id":"p","kind":"policy","actor":"@system","time":at,"policy":{"swarm":"rehearsal"}});
+    fs::write(&local, format!("{policy}\n")).unwrap();
+    let resume = cli(&[
+        "session",
+        "resume",
+        "--file",
+        file,
+        "--journal",
+        local.to_str().unwrap(),
+    ]);
+    let manual = cli(&[
+        "session",
+        "record-receipt",
+        "--file",
+        file,
+        "--action",
+        "submit",
+        "--task-id",
+        "QA-0001",
+    ]);
+    assert!(
+        !resume.status.success() && !manual.status.success(),
+        "local resume: {}, manual receipt: {}",
+        resume.status,
+        manual.status
+    );
+    for rejected in [resume, manual] {
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("GitHub journal"));
+    }
+    assert_eq!(fs::read(file).unwrap(), before);
 }
 
 #[test]

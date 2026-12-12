@@ -108,4 +108,6 @@ The protocol version is the integer in `manifest.protocol`. Incompatible changes
 
 ### Rust harness dispatch markers
 
+For signed invitations, use the bound repository's GitHub journal for `session resume`, `reserve`, `dispatch` and `settle`. A local journal is for offline inspection, not session authority. Manual `record-receipt` is available only to operator sessions without an invitation.
+
 The Rust coordinator accepts an optional second line `<!-- fm-session:<reservation> -->` following one `/fm` command. The reservation is 32 hexadecimal characters. For a reserved submission, append the reviewed 40-character PR head inside the marker (`<!-- fm-session:<reservation> <head> -->`). The coordinator records the requested PR and head even on refusal. A missing or changed head prevents submission. The marker correlates delivery and deduplicates replay for the same GitHub actor and reservation; it grants no permission, does not bypass the state machine, and is not understood by the Python coordinator. The journal's accepted decision is authoritative. Harnesses must not retry a write with unknown delivery.
