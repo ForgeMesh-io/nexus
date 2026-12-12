@@ -9,9 +9,12 @@ from fnmatch import fnmatchcase
 
 
 PROJECTS = {
-    'ForgeMesh-io/nexus': ('test', r'docs/reports/[a-z0-9][a-z0-9-]*\.md'),
-    'ForgeMesh-io/vie': ('Build and test (Windows, no GPU)',
-                         r'docs/vie-(windows-baseline|linux-loader|macos-feasibility)\.md'),
+    'ForgeMesh-io/nexus': ('test', {'NX-0010': 'docs/reports/nx-0006-timeline.md'}),
+    'ForgeMesh-io/vie': ('Build and test (Windows, no GPU)', {
+        'VIE-0013': 'docs/vie-windows-baseline.md',
+        'VIE-0014': 'docs/vie-linux-loader.md',
+        'VIE-0015': 'docs/vie-macos-feasibility.md',
+    }),
 }
 
 
@@ -40,7 +43,8 @@ def eligible(*, repo, base, now, policy, state, task, definition, pr, files, che
         return False
     path = files[0]['filename']
     if (files[0]['status'] not in ('added', 'modified') or 'previous_filename' in files[0]
-            or not re.fullmatch(allowed, path) or definition['files'] != [path] or sub['files'] != [path]
+            or task['id'] not in allowed or path != allowed[task['id']]
+            or definition['files'] != [path] or sub['files'] != [path]
             or any(fnmatchcase(path, pattern) for pattern in policy['protected_paths'])):
         return False
 
@@ -55,15 +59,31 @@ def eligible(*, repo, base, now, policy, state, task, definition, pr, files, che
             and required[0]['status'] == 'completed' and required[0]['conclusion'] == 'success')
 
 
-def verified_sources(api, repo, task, comparison, checks):
+def protected_base(api, repo, base):
+    rules = api('rules/branches/main')
+    if not {'deletion', 'non_fast_forward'} <= {rule['type'] for rule in rules}:
+        return False
+    reviews = [rule['parameters'] for rule in rules if rule['type'] == 'pull_request']
+    if not any(r['require_code_owner_review'] is True and r['dismiss_stale_reviews_on_push'] is True
+               for r in reviews):
+        return False
+    checks = [rule['parameters'] for rule in rules if rule['type'] == 'required_status_checks']
+    if not any(r['strict_required_status_checks_policy'] is True and check['context'] == PROJECTS[repo][0]
+               and check['integration_id'] == 15368 for r in checks for check in r['required_status_checks']):
+        return False
+    return api(f'codeowners/errors?ref={base}')['errors'] == []
+
+
+def verified_sources(api, repo, task, pr, comparison, checks):
     sub = task['submission']
     head = sub['head_sha']
     # A net single-file diff can hide unrelated changes in earlier commits.
     if comparison['total_commits'] != 1 or len(comparison['commits']) != 1:
         return False
     commit = comparison['commits'][0]
-    if (any((commit[role] or {}).get('login', '').lower() != sub['author'].lower()
-            for role in ('author', 'committer'))
+    if (commit['sha'] != head or [p['sha'] for p in commit['parents']] != [pr['base']['sha']]
+            or any((commit[role] or {}).get('login', '').lower() != sub['author'].lower()
+                   for role in ('author', 'committer'))
             or re.search(r'(?im)^\s*co-authored-by\s*:', commit['commit']['message'])):
         return False
 
@@ -74,6 +94,7 @@ def verified_sources(api, repo, task, comparison, checks):
         return False
     run = api(f'actions/runs/{match[1]}')
     if (run['path'] != '.github/workflows/ci.yml' or run['event'] != 'pull_request'
+            or run['head_repository']['id'] != pr['head']['repo']['id'] or run['head_branch'] != pr['head']['ref']
             or run['head_sha'] != head or run['check_suite_id'] != check['check_suite']['id']
             or run['conclusion'] != 'success'):
         return False
@@ -121,7 +142,7 @@ def main():
         pr = api(path)
         if not eligible(repo=repo, base=base, now=datetime.now(timezone.utc), policy=policy, state=state,
                         task=task, definition=definition, pr=pr, files=files, checks=checks) or not verified_sources(
-                            api, repo, task, comparison, checks):
+                            api, repo, task, pr, comparison, checks):
             print(f'{tid}: outside automatic integration policy')
             continue
         # A filename ending in .md can still be a symlink, executable or submodule.
@@ -129,6 +150,8 @@ def main():
         if tree['truncated'] or not any(e['path'] == files[0]['filename'] and e['mode'] == '100644'
                                         and e['sha'] == files[0]['sha'] for e in tree['tree']):
             continue
+        if not protected_base(api, repo, base):
+            raise SystemExit('Required branch protections are missing or invalid')
         if (api('git/ref/heads/main')['object']['sha'] != base
                 or api('git/ref/heads/forgemesh-state')['object']['sha'] != revision):
             raise SystemExit('Base or coordinator changed; wait for reconciliation')

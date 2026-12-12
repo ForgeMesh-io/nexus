@@ -1,8 +1,7 @@
 # Protected paths: changes need a review from a human maintainer.
 *                          @FRGMesh
-# Only single-file reports can qualify for the trusted integration workflow.
-/docs/reports/*.md
-/docs/reports/AGENTS.md    @FRGMesh
+# Only the NX-0010 report can qualify for the trusted integration workflow.
+/docs/reports/nx-0006-timeline.md
 /.forgemesh/               @FRGMesh
 /.github/                  @FRGMesh
 /forgemesh/core.py         @FRGMesh
