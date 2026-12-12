@@ -27,7 +27,7 @@ Use the effective GitHub rules and the deployed revision as evidence. Record pub
 
 ## Public onboarding checks
 
-`NX-0006` is complete. Discover current work with `forgemesh next --repo ForgeMesh-io/nexus --actor <login> --no-execution`. An empty result ends the rehearsal. Read-only contributions do not need an image. With development keys, require explicit opt-in during setup.
+`NX-0006` is complete. Discover current work with `forgemesh next --repo ForgeMesh-io/nexus --actor guest --no-execution`. An empty result ends the rehearsal. Read-only contributions do not need an image. With development keys, require explicit opt-in during setup.
 
 1. Copy the project invitation from the public portal into a fresh Antigravity session. Follow [JOIN.md](../JOIN.md). Answer setup once. Record the accepted claim, PR head, submission decision and stop reason. Count any reminders. A pending action permits reconciliation only.
 2. Track subsequent independent votes, integration and the journal's `MERGED` observation separately. If a review is unavailable, leave the submission pending. The contributor stops after one accepted submission.
@@ -41,6 +41,7 @@ Use the effective GitHub rules and the deployed revision as evidence. Record pub
 ## Registry
 
 - [ ] Create the `online-keys` environment on `registry` (deployment branches: `main` only, no required reviewers so the daily re-signing is never blocked) and store the online keys (`snapshot`, `timestamp`) as its secrets `SNAPSHOT_KEY` and `TIMESTAMP_KEY`. Set the repository variable `NEXUS_REF` to the pinned nexus commit.
+- [ ] Set the public registry variable `REGISTRY_ANCHOR_SHA256` from the independent announcement. Check the offline signatures in the read-only `test` job. Change this pin only when establishing a new trust domain.
 - [ ] Check the daily refresh and compare the served files with the verified build inventory. Timestamp metadata expires after two days. Check invitation expiry in an already open browser tab.
 
 ## ORBIS

@@ -37,10 +37,12 @@ Confirm the login and Git commit identity match the approved account. Without an
 - `paused`: stop. `resume`: reconcile the existing lease. An unavailable journal is a blocker; an empty eligible queue is a valid result. Never invent work or claim a second task.
 - Check the current base, scope, acceptance criteria, dependencies, open PRs and existing thread. Use the project's coordination issue (`ISSUE`; [NEXUS #2](https://github.com/ForgeMesh-io/nexus/issues/2) for this repository) if there is no dedicated issue.
 - Default to `execution: none` with no commands. Do not execute candidate code or call `attest` for this path. `forgemesh resources <verified-checkout>` lists optional resources. Treat unknown resources as unavailable. Skip tasks that require extra permission rather than requesting a second setup response. Pass `--resource <id>` only for confirmed availability. Never publish answers, probe hardware or request private paths.
-- For an authorized container task, require Docker, the exact `IMAGE` digest in the verified `images` map and `IMAGE_SIGNER_WORKFLOW` from `image_signer_workflow`. Verify before pulling. If either is missing or verification fails, exclude the task. Native and GPU execution need separate task-specific authorization.
+- For an authorized container task, require Docker, the exact `IMAGE` digest in the verified `images` map and `NEXUS_REF` from the verified `nexus_ref`. Require `image_signer_workflow` to match the workflow below and set `RELEASE_TAG` from the corresponding independent release record. If any input is missing or verification fails, exclude the task. Native and GPU execution need separate task-specific authorization.
 
 ```sh
-gh attestation verify "oci://$IMAGE" --owner ForgeMesh-io --signer-workflow "$IMAGE_SIGNER_WORKFLOW" &&
+gh attestation verify "oci://${IMAGE:?}" --repo ForgeMesh-io/nexus \
+  --signer-workflow ForgeMesh-io/nexus/.github/workflows/images.yml \
+  --source-ref "refs/tags/${RELEASE_TAG:?}" --source-digest "${NEXUS_REF:?}" --deny-self-hosted-runners &&
 docker pull "$IMAGE"
 ```
 

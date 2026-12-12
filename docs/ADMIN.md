@@ -18,7 +18,7 @@ If local admission is interrupted and configuration reports an incomplete batch,
 
 ## Pausing
 
-Set `"paused": true` in `.forgemesh/policy.json` (emergency: push directly if rulesets allow admins to bypass, then open a PR for the record). New claims are refused; existing work can still be submitted and validated.
+Set `"paused": true` in `.forgemesh/policy.json` through the protected change process. Run a full reconciliation and confirm `paused: true` in the published state. New claims are refused; existing work can still be submitted and validated. For an emergency stop, disable the integration and coordinator workflows and cancel outstanding runs. Inspect any writes already sent before resuming. Disabling a workflow does not retract comments or erase pending requests.
 
 ## Coordinator
 
@@ -35,12 +35,12 @@ Use `forgemesh export-cases --repo <owner/repo> --case <ID> --preview` to review
 ## Updating NEXUS in a swarm
 
 1. Pick a reviewed `nexus` commit SHA.
-2. Update both `__NEXUS_SHA__` occurrences in the swarm's `.github/workflows/forgemesh.yml`.
-3. Update `nexus_ref` in the swarm manifest and republish it in the registry.
+2. Update the reusable workflow reference and `nexus-ref` in the swarm's `.github/workflows/forgemesh.yml`. Verify a real reconciliation.
+3. Coordinate the registry's `NEXUS_REF`, signed `nexus_ref` values and published verifier pin. During a staged transition, expect mismatched invitations to close. Follow the [rollout checks](MANUAL_STEPS.md#rust-coordinator-rollout).
 
 ## Releasing images
 
-Push a signed tag `vX.Y.Z` on `nexus`; approve the `release` environment run; copy the digests from the run summary into the swarm manifests; republish manifests.
+Complete the [production distribution checks](MANUAL_STEPS.md#production-distribution) before signing a `vX.Y.Z` tag. Verify the release assets and both image digests against the source commit and their signing workflows before updating any manifests. A run summary alone does not establish provenance.
 
 ## Registry
 
