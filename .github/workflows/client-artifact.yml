@@ -7,15 +7,26 @@ on:
 
 permissions: {}
 
+concurrency: release-${{ github.ref }}
+
 jobs:
   test:
-    if: github.repository == 'ForgeMesh-io/nexus' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'ForgeMesh-io/nexus' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
 
-  package:
+  images:
     needs: test
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
+  package:
+    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -24,6 +35,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Require both verified images to be publicly readable
+        env:
+          BASE: ${{ needs.images.outputs.base }}
+          NEXUS: ${{ needs.images.outputs.nexus }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          for image in base nexus; do
+            key=${image^^}
+            digest=${!key}
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker manifest inspect "ghcr.io/forgemesh-io/$image@$digest" >/dev/null
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -36,9 +60,19 @@ jobs:
           test "${#archives[@]}" -eq 1
           test -f "${archives[0]}.sha256"
           printf 'archive=%s\n' "${archives[0]}" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.package.outputs.archive }}
+      - name: Verify the attested archive before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          gh attestation verify "$ARCHIVE" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/client-artifact.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forgemesh-linux-x86_64-${{ github.sha }}
@@ -47,14 +81,12 @@ jobs:
             ${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
       - name: Publish GitHub Release assets
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          BASE: ${{ needs.images.outputs.base }}
+          NEXUS: ${{ needs.images.outputs.nexus }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --clobber
-          else
-            gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --title "$TAG" --generate-notes
-          fi
+          notes=$(printf 'Source: %s\n\n- ghcr.io/forgemesh-io/base@%s\n- ghcr.io/forgemesh-io/nexus@%s\n' "$GITHUB_SHA" "$BASE" "$NEXUS")
+          gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --verify-tag --title "$TAG" --notes "$notes" --generate-notes
