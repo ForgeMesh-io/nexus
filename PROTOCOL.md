@@ -76,7 +76,7 @@ Validators run the task's `validation.commands` themselves in the sandbox (`pyth
 
 Always: the author cannot vote on their own submission; a pass from distinct accounts is not proof of independence, hence trusted validators and audits for higher risks; a change touching protected paths (tests, policy, workflows) always needs maintainer approval, so a patch cannot weaken the tests that judge it. One `fail` from a trusted validator (or as many fails as required passes) sends the task to `CHANGES_REQUESTED`.
 
-`READY_TO_MERGE` is a signal. Merging is done by maintainers or by GitHub merge queue / auto-merge for categories the policy allows (`auto_merge_max_risk`). Branch protection and required CI are enforced by GitHub, not by ForgeMesh. A merge that bypassed validation is recorded with an audit flag.
+`READY_TO_MERGE` is a signal. Maintainers can delegate a narrow category to a trusted [GitHub integration workflow](GOVERNANCE.md#automatic-report-integration). `auto_merge_max_risk` is a ceiling, not permission by itself. GitHub enforces branch protection and required CI. A merge that bypassed validation is recorded with an audit flag.
 
 ## 6. Work regulation
 

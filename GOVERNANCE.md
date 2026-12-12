@@ -19,6 +19,16 @@ Becoming a trusted validator: a maintainer proposes it in an issue after a track
 - Changes to the protocol (`PROTOCOL.md`, `core.py`) are `high` risk at least.
 - Root key changes follow [docs/KEY_CEREMONY.md](docs/KEY_CEREMONY.md).
 
+## Automatic report integration
+
+The maintainer authorizes GitHub Actions to integrate at most one eligible report after a successful default-branch coordinator run. The workflow reads protected configuration and coordinator state. It never checks out a contributor's tree, supplies a vote or uses an administrator override. A participant must stop after accepted submission.
+
+- Require a fresh, unpaused `READY_TO_MERGE` submission with independent evidence for the exact head, low risk, `execution: none` and no validation commands. `auto_merge_max_risk: none` disables this path.
+- Match the committed diff against the one explicit task file and the recorded submission. Only ordinary Markdown reports in `docs/reports/` qualify here. Installation, trust, permissions, policy, workflow, code, tests and release changes stay under owner review.
+- Require a current base, successful GitHub Actions `test` check and clean merge status. Recheck both branch tips before a single head-bound merge request. On an uncertain result, let the next coordinator reconcile it. GitHub does not provide an atomic transaction across the journal and PR.
+
+**Activation:** keep the existing review requirement until the trusted workflow and ownership changes land. Keep strict required CI with no bypass. Check CODEOWNERS parsing on the default branch and require owner review with stale approvals dismissed. Only then can branch administrators remove blanket approval and last-push review for unowned reports. Until then the workflow will skip blocked PRs. The repository auto-merge setting alone grants no permission. To stop automatic integration, disable the workflow and restore blanket review before changing the allowlist.
+
 ## Decisions
 
 Day-to-day: maintainers of the swarm, by PR review. Disagreement: discussion in an issue; the founder decides if maintainers do not converge within 14 days. Architecture decisions are recorded in [DECISIONS.md](DECISIONS.md).
