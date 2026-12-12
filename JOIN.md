@@ -46,19 +46,19 @@ docker pull "$IMAGE"
 
 ## 4. Reserve once and reconcile
 
-For a documentation task in `docs/`, the following example binds the Rust session to one project and comment destination. Replace the scope with the approved paths. Use a private working directory outside candidate trees; keep the same `.forgemesh/session.json` across restarts. Never commit it or its lock. Add `--max-actions` or `--max-minutes` only for requested limits. A deadline includes time away.
+For a documentation task in `docs/`, the following example binds the Rust session to one project and comment destination. Replace the scope with the approved paths. Use a private working directory outside candidate trees; keep the same `.forgemesh/session.json` across restarts. Never commit it or its lock. Add `--max-actions` or `--max-minutes` only for requested limits. A deadline includes time away. Pass `--capability read` with `--execution none` on each resume, reserve or dispatch: older clients otherwise probe local hardware even in read-only mode.
 
 ```sh
 forgemesh session start --project "$SWARM" --repo "$REPO" --actor "$ACTOR" \
   --registry "$REGISTRY_URL" --anchor "$ANCHOR" --scope 'docs/**' \
   --tool github.comment --destination "https://api.github.com/repos/$REPO/issues/$ISSUE/comments"
-forgemesh session resume --repo "$REPO" --execution none
+forgemesh session resume --repo "$REPO" --execution none --capability read
 ```
 
 Check the plan and set `TASK` to the eligible ID. With an authorized host-provided `GH_TOKEN` or `GITHUB_TOKEN`, dispatch **once**. Never print credentials. Alternatively, use `session reserve` instead of `dispatch` and send the returned `body` to the returned `url` exactly once with the approved tool.
 
 ```sh
-forgemesh session dispatch --repo "$REPO" --execution none --issue "$ISSUE" \
+forgemesh session dispatch --repo "$REPO" --execution none --capability read --issue "$ISSUE" \
   --tool github.comment --command "/fm claim $TASK"
 ```
 
@@ -83,7 +83,7 @@ forgemesh status --journal journal.jsonl --task "$TASK"
 Follow the [work loop](AGENTS.md#github-native-work-loop). Work in a contribution fork, check for overlap again and open one focused PR. Record the full live PR head as `HEAD_SHA` and its number as `PR`. Submit once:
 
 ```sh
-forgemesh session dispatch --repo "$REPO" --execution none --issue "$ISSUE" \
+forgemesh session dispatch --repo "$REPO" --execution none --capability read --issue "$ISSUE" \
   --tool github.comment --command "/fm submit $TASK #$PR" --commit "$HEAD_SHA"
 ```
 

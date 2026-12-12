@@ -96,7 +96,7 @@ Ready locally, without Python:
 
 - `init`, `check-config`, `resources`, `capabilities`, `verify`.
 - `status`, `next` (with `--execution`, `--repo-root`, `--commit`, and fail-closed journal fetch), `dashboard`, `overlap`, and `export-cases` from a `--repo` or local `--journal`.
-- `session` (`start`, `status`, `resume`, `record-receipt`, `stop`) for owner-only (`0600`) harness persistence, restart reconciliation, and qualified terminations.
+- `session` (`start`, `status`, `resume`, `reserve` or `dispatch`, `settle`, `stop`) for owner-only (`0600`) persistence and restart reconciliation. For a signed invitation, use the upstream journal, never a manual `record-receipt`. See [the contribution walkthrough](JOIN.md).
 - `evidence` (`record`, `decide`, `query`, `withdraw`) for revision-bound collective memory (`09-COLLECTIVE-MEMORY.md`).
 - `plan` (`propose-issue`, `apply`, `check-drift`, `dismiss`) for transactional editable mission planning and persistent drift tracking (`08-SWARM-INTELLIGENCE.md`).
 - `pilot` (including `backup` and stopped-mode `restore` with `0600` private permissions), `pilot-http`, and `pilot-mcp` for bounded local SQLite intake, loopback API, Bubblewrap patch checking, and stdio/loopback MCP bridging.
