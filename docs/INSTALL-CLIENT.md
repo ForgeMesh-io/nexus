@@ -8,10 +8,10 @@ For an attested archive, use GitHub CLI to verify the signer, tag and reviewed s
 ARCHIVE=forgemesh-1.0.0-x86_64-unknown-linux-gnu.tar.gz
 gh attestation verify "$ARCHIVE" --repo ForgeMesh-io/nexus --source-ref refs/tags/v1.0.0 \
   --signer-workflow ForgeMesh-io/nexus/.github/workflows/client-artifact.yml \
-  --source-digest "$NEXUS_SHA" --deny-self-hosted-runners
+  --source-digest "${NEXUS_SHA:?Set the independently reviewed source commit}" --deny-self-hosted-runners
 ```
 
-The canonical `native client artifact` workflow requires a protected `v*` tag on a commit in `main` matching the Cargo version, including for manual dispatch. CI runs before the `release` environment. The workflow calls `images.yml` to build and verify both image attestations. Packaging requires anonymous access to both manifests by digest. For a first publication, make the two GHCR packages public and rerun the failed packaging job if needed. Packaging extracts and checks the client, verifies its attestation and records the source commit and image digests in a new GitHub Release without replacing existing assets. A production registry also requires the offline TUF ceremony.
+The canonical `native client artifact` workflow requires a protected `v*` tag on a commit in `main` matching the Cargo version, including for manual dispatch. CI runs before the `release` environment. The workflow calls `images.yml` to run both pushed digests offline as their default non-root user, check the exact client version and tools, then attest and verify each image. Packaging requires anonymous access to both manifests by digest. For a first publication, make the two GHCR packages public and rerun the failed packaging job if needed. Packaging extracts and checks the client, verifies its attestation and records the source commit and image digests in a new GitHub Release without replacing existing assets. A production registry also requires the offline TUF ceremony.
 
 The binary was tested on Ubuntu 24.04 (glibc 2.39) with the distribution's `ca-certificates` package. Minimal container images may omit it: install the system CA bundle before verification. With both archive files in the current directory:
 
