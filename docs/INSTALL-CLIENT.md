@@ -11,7 +11,7 @@ gh attestation verify "$ARCHIVE" --repo ForgeMesh-io/nexus --source-ref refs/tag
   --source-digest "$NEXUS_SHA" --deny-self-hosted-runners
 ```
 
-The canonical `native client artifact` workflow requires a protected `v*` tag on a commit in `main` matching the Cargo version, including for manual dispatch. CI runs before the `release` environment. Packaging extracts the archive and checks the installed CLI. The workflow verifies the attestation before creating a new GitHub Release without replacing existing assets. A production registry also requires the offline TUF ceremony.
+The canonical `native client artifact` workflow requires a protected `v*` tag on a commit in `main` matching the Cargo version, including for manual dispatch. CI runs before the `release` environment. The workflow calls `images.yml` to build and verify both image attestations. Packaging requires anonymous access to both manifests by digest. For a first publication, make the two GHCR packages public and rerun the failed packaging job if needed. Packaging extracts and checks the client, verifies its attestation and records the source commit and image digests in a new GitHub Release without replacing existing assets. A production registry also requires the offline TUF ceremony.
 
 The binary was tested on Ubuntu 24.04 (glibc 2.39) with the distribution's `ca-certificates` package. Minimal container images may omit it: install the system CA bundle before verification. With both archive files in the current directory:
 

@@ -7,21 +7,23 @@
 name: images
 
 on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:
+  workflow_call:
+    outputs:
+      base:
+        value: ${{ jobs.build.outputs.base }}
+      nexus:
+        value: ${{ jobs.build.outputs.nexus }}
 
 permissions: {}
 
 jobs:
-  test:
-    if: github.repository == 'ForgeMesh-io/nexus' && startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
-
   build:
-    needs: test
+    if: >-
+      github.repository == 'ForgeMesh-io/nexus' && startsWith(github.ref, 'refs/tags/v') &&
+      github.workflow_ref == format('ForgeMesh-io/nexus/.github/workflows/client-artifact.yml@{0}', github.ref)
+    outputs:
+      base: ${{ steps.base.outputs.digest }}
+      nexus: ${{ steps.nexus.outputs.digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release        # requires a maintainer approval (configure reviewers on the environment)

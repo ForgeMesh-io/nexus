@@ -7,6 +7,8 @@ on:
 
 permissions: {}
 
+concurrency: release-${{ github.ref }}
+
 jobs:
   test:
     if: github.repository == 'ForgeMesh-io/nexus' && startsWith(github.ref, 'refs/tags/v')
@@ -14,8 +16,17 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
-  package:
+  images:
     needs: test
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
+  package:
+    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -24,6 +35,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Require both verified images to be publicly readable
+        env:
+          BASE: ${{ needs.images.outputs.base }}
+          NEXUS: ${{ needs.images.outputs.nexus }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          for image in base nexus; do
+            key=${image^^}
+            digest=${!key}
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker manifest inspect "ghcr.io/forgemesh-io/$image@$digest" >/dev/null
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -61,5 +85,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          BASE: ${{ needs.images.outputs.base }}
+          NEXUS: ${{ needs.images.outputs.nexus }}
         run: |
-          gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --verify-tag --title "$TAG" --generate-notes
+          notes=$(printf 'Source: %s\n\n- ghcr.io/forgemesh-io/base@%s\n- ghcr.io/forgemesh-io/nexus@%s\n' "$GITHUB_SHA" "$BASE" "$NEXUS")
+          gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --verify-tag --title "$TAG" --notes "$notes" --generate-notes
