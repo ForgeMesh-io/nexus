@@ -10,7 +10,7 @@ gh attestation verify "$ARCHIVE" --repo ForgeMesh-io/nexus \
   --source-digest "$NEXUS_SHA" --deny-self-hosted-runners
 ```
 
-Maintainers can build and publish this artifact through `native client artifact` on `v*` tags or via `workflow_dispatch` on the canonical repository's `main` branch after setting up the protected `release` environment. The workflow runs CI before attestation, stores the archive and checksum as run artifacts, and attaches them to the GitHub Release for `v*` tags. Updating the registry requires the production TUF ceremony.
+The canonical `native client artifact` workflow accepts a protected `v*` tag matching the Cargo version, including for manual dispatch. CI runs before the `release` environment. Packaging extracts the archive and checks the installed CLI before attestation. The workflow stores the archive and checksum as run artifacts and creates a new GitHub Release without replacing existing assets. A production registry also requires the offline TUF ceremony.
 
 The binary was tested on Ubuntu 24.04 (glibc 2.39) with the distribution's `ca-certificates` package. Minimal container images may omit it: install the system CA bundle before verification. With both archive files in the current directory:
 

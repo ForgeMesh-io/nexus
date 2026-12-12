@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   test:
-    if: github.repository == 'ForgeMesh-io/nexus' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'ForgeMesh-io/nexus' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -47,14 +47,9 @@ jobs:
             ${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
       - name: Publish GitHub Release assets
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --clobber
-          else
-            gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --title "$TAG" --generate-notes
-          fi
+          gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --verify-tag --title "$TAG" --generate-notes
