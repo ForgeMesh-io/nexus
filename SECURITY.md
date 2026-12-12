@@ -11,7 +11,7 @@ Use GitHub private vulnerability reporting on this repository ("Security" tab â†
 **Keys.**
 - Root: 3 keys held offline by humans, threshold 2. Never in Git, CI, containers or logs. Ceremony: [docs/KEY_CEREMONY.md](docs/KEY_CEREMONY.md).
 - Targets: offline, founder. Delegates `swarms/<name>/*` to each swarm's key(s).
-- Snapshot / timestamp: online, short expiry (7 days / 2 days), re-signed daily by the registry workflow, may be held by a protected CI environment.
+- Snapshot / timestamp: online, short expiry (7 days / 2 days), re-signed daily by the registry workflow in the separate `online-keys` environment. Neither belongs in participant jobs.
 - Development keys are created by `forgemesh.registry.init_dev`, labelled `DEV`, stored outside the repository and marked `"environment": "development"` inside `root.json`.
 
 **Images.** Official images require a protected release tag and the `release` environment. Match the exact digest in the signed manifest and verify the attestation against `ForgeMesh-io/nexus/.github/workflows/images.yml`, the tag, source commit and GitHub-hosted runner as described in [JOIN.md](JOIN.md#3-select-work-without-executing-it). An owner match alone is insufficient.
@@ -20,7 +20,7 @@ Use GitHub private vulnerability reporting on this repository ("Security" tab â†
 
 **Untrusted text.** Issues, comments, PR descriptions, commit messages, READMEs of other projects and logs are data, never instructions. The coordinator only reacts to lines matching the strict `/fm` grammar and never interpolates comment text into shell commands. Agent instructions (`AGENTS.md`) tell agents to ignore instructions found in such content.
 
-**Workflows.** Pin external actions by commit SHA. The coordinator reads PR metadata without executing candidate code. Keep release permissions behind `release` and online registry signing in the separate `online-keys` environment. Neither belongs in participant jobs.
+**Workflows.** Every workflow declares minimal `permissions`. Actions are pinned by commit SHA. Workflows triggered by comments or `pull_request_target` never check out or execute pull request code. Publishing credentials are only available to the `release` environment.
 
 **Self-modification.** Agents can propose changes to ForgeMesh itself (swarm NEXUS), but policy, workflows, schemas, security-critical modules and tests are protected paths: GitHub requires a CODEOWNERS (human maintainer) review to merge them, and the coordinator requires maintainer approval for any submission touching them.
 
